@@ -276,7 +276,8 @@ class PropertyCatalog {
   }
 
   // Pesquisa unificada em ambos os provedores para a rota GET /api/v1/properties
-  async searchProperties(query = '') {
+  async searchProperties(query = '', requestedLimit = 5) {
+    const resultLimit = Number.isInteger(requestedLimit) ? Math.min(5, Math.max(1, requestedLimit)) : 5;
     const normalizedQuery = normalizeLookupKey(query);
     const results = [];
 
@@ -285,7 +286,7 @@ class PropertyCatalog {
     if (this.staysClient) {
       try {
         const found = await this.staysClient.searchProperties(query);
-        staysMatches = found.slice(0, 5);
+        staysMatches = found.slice(0, resultLimit);
       } catch (err) {
         // Continua para o Imob se a Stays falhar
       }
@@ -326,6 +327,7 @@ class PropertyCatalog {
 
     // 2. Busca no catálogo Imob (para condomínios que a Stays não tem)
     for (const imob of this.allImobCondominiums) {
+      if (results.length >= resultLimit) break;
       const matchScore = normalizedQuery ? scoreCatalogName(query, imob.nome) : 1;
       if (!normalizedQuery || matchScore >= 0.4) {
         const identity = this.findInternalRecordByKey(imob.property_key);
@@ -354,7 +356,7 @@ class PropertyCatalog {
       }
     }
 
-    return results.slice(0, 5);
+    return results.slice(0, resultLimit);
   }
 
   // Resolve a intenção de propriedade enviada em POST /api/v1/search

@@ -11,6 +11,7 @@ const { fetchWithDeduplication, clearCache } = require('./cache');
 const { calculateDate, todayInSaoPaulo, getNowBRT } = require('./date-calculator');
 const { createCommercialAssistantRouter } = require('./commercial-assistant');
 const { normalizeReservation } = require('./reservation-normalizer');
+const { createVoiceAgentRouter } = require('./voice-agent');
 
 const SEARCH_DATE_FORMAT = 'YYYY-MM-DD';
 const SEARCH_DATE_EXAMPLE = '2026-09-05';
@@ -237,15 +238,38 @@ function publicError(res, error) {
   const status = error.code === 'STAYS_NOT_CONFIGURED' ? 503
     : error.code === 'STAYS_FILTER_NOT_FOUND' ? 400
       : 502;
-  return res.status(status).json({
+  const payload = {
     sucesso: false,
     codigo: error.code || 'STAYS_REQUEST_FAILED',
     erro: status === 503
       ? 'A integração com a Stays ainda não está configurada.'
       : status === 400
-        ? error.message
+        ? error.filterGroup === 'amenities'
+          ? 'Não reconheci uma das preferências de comodidade. Escolha uma opção do catálogo ou explique de outra forma o que procura.'
+          : error.message
         : 'Não foi possível consultar a API oficial de reservas neste momento.'
-  });
+  };
+  if (error.code === 'STAYS_FILTER_NOT_FOUND') {
+    payload.filtro = error.filterGroup || null;
+    payload.valor_recebido = error.rejectedValues?.[0] || null;
+    if (error.filterGroup === 'amenities') {
+      payload.opcoes_validas = error.availableOptions || [];
+      const petPreference = error.rejectedValues?.some((value) => /\b(pets?|animais|animal|cachorr[oa]|gatos?)\b/i.test(String(value).replace(/_/g, ' ')));
+      if (petPreference) {
+        payload.preferencia = 'aceita_pet';
+        payload.verificacao_pet = 'nao_confirmada';
+      }
+      payload.instrucao_para_o_agente = {
+        o_que_fazer: 'A busca foi interrompida porque a preferência não corresponde ao catálogo. Explique com cordialidade que não reconheceu o termo, ofereça as opções_validas e pergunte qual delas melhor representa o que o cliente deseja. Não refaça a busca removendo ou substituindo a preferência sem confirmação.',
+        usar_valor: 'Envie o nome exato ou o id de uma opção de opcoes_validas no parâmetro amenities.'
+      };
+      if (petPreference) {
+        payload.erro = 'A aceitação de pets não está disponível no catálogo de comodidades consultado; é necessário verificar a política do imóvel.';
+        payload.instrucao_para_o_agente.o_que_fazer = 'Preserve a exigência de pet. Explique que a política de animais precisa ser confirmada para o imóvel e encaminhe para verificação humana. Não apresente opções como pet friendly, não substitua por outra comodidade e não repita a busca sem esse requisito para afirmar que atende ao pedido.';
+      }
+    }
+  }
+  return res.status(status).json(payload);
 }
 
 function reservationLookupAuthorized(req) {
@@ -302,11 +326,20 @@ app.get('/api/v1/reservations/:partnerCode', async (req, res) => {
       logSearch('reservation.lookup.invalid_response', { request_id: requestId, duration_ms: Date.now() - startedAt });
       return res.status(502).json({ sucesso: false, codigo: 'STAYS_INVALID_RESERVATION_DETAILS', erro: 'A Stays retornou detalhes de reserva em formato inesperado.' });
     }
-    if (String(reservation.partnerCode || '').trim().toLocaleLowerCase('pt-BR') !== partnerCode.toLocaleLowerCase('pt-BR')) {
+    // The Stays detail endpoint accepts public reservation ID, internal ID or
+    // OTA partnerCode. Validate the exact supplied identifier against all three.
+    const returnedCodes = [reservation.partnerCode, reservation.id, reservation._id]
+      .filter((code) => typeof code === 'string' && code.trim())
+      .map((code) => code.trim().toLocaleLowerCase('pt-BR'));
+    if (!returnedCodes.includes(partnerCode.toLocaleLowerCase('pt-BR'))) {
       logSearch('reservation.lookup.identifier_mismatch', { request_id: requestId, duration_ms: Date.now() - startedAt });
-      return res.status(404).json({
+      // Not-found is a successful business lookup, not a transport failure.
+      // HTTP tools otherwise replace this structured answer with a fallback.
+      return res.status(200).json({
         sucesso: true,
         encontrada: false,
+        codigo: 'RESERVATION_NOT_FOUND',
+        request_id: requestId,
         mensagem: 'Não encontrei uma reserva com esse código. Confira se o código foi digitado corretamente.'
       });
     }
@@ -371,9 +404,11 @@ app.get('/api/v1/reservations/:partnerCode', async (req, res) => {
   } catch (error) {
     if (error.status === 404) {
       logSearch('reservation.lookup.not_found', { request_id: requestId, duration_ms: Date.now() - startedAt });
-      return res.status(404).json({
+      return res.status(200).json({
         sucesso: true,
         encontrada: false,
+        codigo: 'RESERVATION_NOT_FOUND',
+        request_id: requestId,
         mensagem: 'Não encontrei uma reserva com esse código. Confira se o código foi digitado corretamente.'
       });
     }
@@ -489,7 +524,7 @@ app.get('/api/v1/listings/:id', async (req, res) => {
 });
 
 // Endpoint principal de pesquisa (suporta GET e POST para compatibilidade total com o ADK / Evo CRM)
-app.all('/api/v1/search', async (req, res) => {
+const searchAvailabilityHandler = async (req, res) => {
   const startedAt = Date.now();
   const requestId = req.get('x-request-id') || `${startedAt}-${Math.random().toString(36).slice(2, 8)}`;
   
@@ -617,9 +652,12 @@ app.all('/api/v1/search', async (req, res) => {
   }
 
   const limitResults = Math.min(Math.max(parseInt(max_results, 10) || 3, 1), 20);
+  // Phone calls have a bounded wait. A smaller first candidate window reduces provider latency;
+  // the existing pagination and coverage fields still tell the agent when more results may exist.
+  const candidateSearchLimit = req.voiceAgentSearch ? 20 : CANDIDATE_SEARCH_LIMIT;
   const pageStart = (page - 1) * limitResults;
-  const candidateWindowOffset = Math.floor(pageStart / CANDIDATE_SEARCH_LIMIT) * CANDIDATE_SEARCH_LIMIT;
-  const offsetWithinWindow = pageStart % CANDIDATE_SEARCH_LIMIT;
+  const candidateWindowOffset = Math.floor(pageStart / candidateSearchLimit) * candidateSearchLimit;
+  const offsetWithinWindow = pageStart % candidateSearchLimit;
 
   try {
     const startTime = Date.now();
@@ -716,7 +754,7 @@ app.all('/api/v1/search', async (req, res) => {
       ...searchFilters,
       _requested_property: filterInput.properties,
       _selection_strategy: 'portfolio-v1',
-      _candidate_limit: CANDIDATE_SEARCH_LIMIT,
+      _candidate_limit: candidateSearchLimit,
       _page: page
     };
     const { data: responseData, isHit, cacheStatus } = await fetchWithDeduplication(
@@ -731,7 +769,7 @@ app.all('/api/v1/search', async (req, res) => {
           _requested_property: filterInput.properties,
           _cache_type: 'candidate-pool-v1',
           _candidate_offset: candidateWindowOffset,
-          _candidate_limit: CANDIDATE_SEARCH_LIMIT
+          _candidate_limit: candidateSearchLimit
         };
         let staysFailed = false;
         let listings = [];
@@ -755,12 +793,12 @@ app.all('/api/v1/search', async (req, res) => {
               validFrom.str,
               validTo.str,
               numPersons,
-              CANDIDATE_SEARCH_LIMIT,
+              candidateSearchLimit,
               () => staysClient.search({
                 from: validFrom.str,
                 to: validTo.str,
                 persons: numPersons,
-                limit: CANDIDATE_SEARCH_LIMIT,
+                limit: candidateSearchLimit,
                 skip: candidateWindowOffset,
                 filters: searchFilters,
                 requestId
@@ -1074,7 +1112,7 @@ app.all('/api/v1/search', async (req, res) => {
         assignSuggestedTags(allOptions, page === 1);
 
         const hasMoreInWindow = portfolio.length > offsetWithinWindow + allOptions.length;
-        const hasMoreCandidates = listings.length === CANDIDATE_SEARCH_LIMIT;
+        const hasMoreCandidates = listings.length === candidateSearchLimit;
         const hasMore = allOptions.length > 0 && (hasMoreInWindow || hasMoreCandidates);
 
         const today = getTodayBRT();
@@ -1119,7 +1157,7 @@ app.all('/api/v1/search', async (req, res) => {
         return {
           sucesso: true,
           total_encontrados: listings.length + imobRecords.length,
-          total_exato: listings.length < CANDIDATE_SEARCH_LIMIT,
+          total_exato: listings.length < candidateSearchLimit,
           opcoes_retornadas: allOptions.length,
           mais_opcoes_disponiveis: hasMore,
           proxima_pagina: hasMore ? page + 1 : null,
@@ -1206,7 +1244,16 @@ app.all('/api/v1/search', async (req, res) => {
     });
     return publicError(res, error);
   }
-});
+};
+
+app.all('/api/v1/search', searchAvailabilityHandler);
+app.use('/api/v1/voice', createVoiceAgentRouter({
+  express,
+  propertyCatalog,
+  staysClient,
+  searchAvailability: searchAvailabilityHandler,
+  token: process.env.VOICE_AGENT_TOKEN
+}));
 
 // Middleware global de captura de erros não tratados do Express
 app.use((err, req, res, next) => {
