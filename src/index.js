@@ -11,6 +11,7 @@ const { fetchWithDeduplication, clearCache } = require('./cache');
 const { calculateDate, todayInSaoPaulo, getNowBRT } = require('./date-calculator');
 const { createCommercialAssistantRouter } = require('./commercial-assistant');
 const { normalizeReservation } = require('./reservation-normalizer');
+const { createVoiceAgentRouter } = require('./voice-agent');
 
 const SEARCH_DATE_FORMAT = 'YYYY-MM-DD';
 const SEARCH_DATE_EXAMPLE = '2026-09-05';
@@ -523,7 +524,7 @@ app.get('/api/v1/listings/:id', async (req, res) => {
 });
 
 // Endpoint principal de pesquisa (suporta GET e POST para compatibilidade total com o ADK / Evo CRM)
-app.all('/api/v1/search', async (req, res) => {
+const searchAvailabilityHandler = async (req, res) => {
   const startedAt = Date.now();
   const requestId = req.get('x-request-id') || `${startedAt}-${Math.random().toString(36).slice(2, 8)}`;
   
@@ -651,9 +652,12 @@ app.all('/api/v1/search', async (req, res) => {
   }
 
   const limitResults = Math.min(Math.max(parseInt(max_results, 10) || 3, 1), 20);
+  // Phone calls have a bounded wait. A smaller first candidate window reduces provider latency;
+  // the existing pagination and coverage fields still tell the agent when more results may exist.
+  const candidateSearchLimit = req.voiceAgentSearch ? 20 : CANDIDATE_SEARCH_LIMIT;
   const pageStart = (page - 1) * limitResults;
-  const candidateWindowOffset = Math.floor(pageStart / CANDIDATE_SEARCH_LIMIT) * CANDIDATE_SEARCH_LIMIT;
-  const offsetWithinWindow = pageStart % CANDIDATE_SEARCH_LIMIT;
+  const candidateWindowOffset = Math.floor(pageStart / candidateSearchLimit) * candidateSearchLimit;
+  const offsetWithinWindow = pageStart % candidateSearchLimit;
 
   try {
     const startTime = Date.now();
@@ -750,7 +754,7 @@ app.all('/api/v1/search', async (req, res) => {
       ...searchFilters,
       _requested_property: filterInput.properties,
       _selection_strategy: 'portfolio-v1',
-      _candidate_limit: CANDIDATE_SEARCH_LIMIT,
+      _candidate_limit: candidateSearchLimit,
       _page: page
     };
     const { data: responseData, isHit, cacheStatus } = await fetchWithDeduplication(
@@ -765,7 +769,7 @@ app.all('/api/v1/search', async (req, res) => {
           _requested_property: filterInput.properties,
           _cache_type: 'candidate-pool-v1',
           _candidate_offset: candidateWindowOffset,
-          _candidate_limit: CANDIDATE_SEARCH_LIMIT
+          _candidate_limit: candidateSearchLimit
         };
         let staysFailed = false;
         let listings = [];
@@ -789,12 +793,12 @@ app.all('/api/v1/search', async (req, res) => {
               validFrom.str,
               validTo.str,
               numPersons,
-              CANDIDATE_SEARCH_LIMIT,
+              candidateSearchLimit,
               () => staysClient.search({
                 from: validFrom.str,
                 to: validTo.str,
                 persons: numPersons,
-                limit: CANDIDATE_SEARCH_LIMIT,
+                limit: candidateSearchLimit,
                 skip: candidateWindowOffset,
                 filters: searchFilters,
                 requestId
@@ -1108,7 +1112,7 @@ app.all('/api/v1/search', async (req, res) => {
         assignSuggestedTags(allOptions, page === 1);
 
         const hasMoreInWindow = portfolio.length > offsetWithinWindow + allOptions.length;
-        const hasMoreCandidates = listings.length === CANDIDATE_SEARCH_LIMIT;
+        const hasMoreCandidates = listings.length === candidateSearchLimit;
         const hasMore = allOptions.length > 0 && (hasMoreInWindow || hasMoreCandidates);
 
         const today = getTodayBRT();
@@ -1153,7 +1157,7 @@ app.all('/api/v1/search', async (req, res) => {
         return {
           sucesso: true,
           total_encontrados: listings.length + imobRecords.length,
-          total_exato: listings.length < CANDIDATE_SEARCH_LIMIT,
+          total_exato: listings.length < candidateSearchLimit,
           opcoes_retornadas: allOptions.length,
           mais_opcoes_disponiveis: hasMore,
           proxima_pagina: hasMore ? page + 1 : null,
@@ -1240,7 +1244,16 @@ app.all('/api/v1/search', async (req, res) => {
     });
     return publicError(res, error);
   }
-});
+};
+
+app.all('/api/v1/search', searchAvailabilityHandler);
+app.use('/api/v1/voice', createVoiceAgentRouter({
+  express,
+  propertyCatalog,
+  staysClient,
+  searchAvailability: searchAvailabilityHandler,
+  token: process.env.VOICE_AGENT_TOKEN
+}));
 
 // Middleware global de captura de erros não tratados do Express
 app.use((err, req, res, next) => {

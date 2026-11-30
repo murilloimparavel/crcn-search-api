@@ -162,6 +162,7 @@ async function main() {
   process.env.STAYS_CLIENT_ID = 'test-client-id';
   process.env.STAYS_CLIENT_SECRET = 'test-client-secret';
   process.env.RESERVATION_LOOKUP_TOKEN = 'test-reservation-token';
+  process.env.VOICE_AGENT_TOKEN = 'test-voice-agent-token';
   process.env.IMOB_BASE_URL = 'https://imob.test/crcn';
   process.env.IMOB_PUBLIC_BASE_URL = 'https://reservascrcn.test';
   process.env.IMOB_AUTHORIZATION = 'Basic test-token';
@@ -288,6 +289,48 @@ async function main() {
   assert.equal(goldenProperty.nome, 'GOLDEN DOLPHIN SUPREME');
   assert.equal(goldenProperty.provedor, 'imob');
   assert.ok(goldenProperty.descricao.length > 0);
+
+  // Rotas do agente de voz: exigem token próprio e não consultam sem o total de hóspedes.
+  const voiceUnauthorized = await nativeFetch(`${baseUrl}/api/v1/voice/availability`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: '2030-01-10', to: '2030-01-12', persons: 4 })
+  });
+  assert.equal(voiceUnauthorized.status, 401);
+  upstreamCalls.length = 0;
+  const voiceMissingPersons = await nativeFetch(`${baseUrl}/api/v1/voice/availability`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-voice-agent-token' },
+    body: JSON.stringify({ from: '2030-01-10', to: '2030-01-12' })
+  });
+  assert.equal(voiceMissingPersons.status, 400);
+  assert.equal(upstreamCalls.length, 0);
+
+  const voiceAvailability = await nativeFetch(`${baseUrl}/api/v1/voice/availability`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-voice-agent-token' },
+    body: JSON.stringify({ callId: 'call-test-1', from: '2030-01-10', to: '2030-01-12', persons: 4 })
+  });
+  const voiceAvailabilityPayload = await voiceAvailability.json();
+  const voiceSearchCall = upstreamCalls.find((call) => call.url.hostname === 'stays.test' && call.url.pathname.endsWith('/booking/search-listings'));
+  assert.equal(voiceAvailability.status, 200);
+  assert.equal(voiceAvailabilityPayload.periodo.hospedes, 4);
+  assert.ok(voiceSearchCall);
+  assert.equal(JSON.parse(voiceSearchCall.options.body).guests, 4);
+
+  const voiceCondominium = await nativeFetch(`${baseUrl}/api/v1/voice/property-info`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-voice-agent-token' },
+    body: JSON.stringify({ kind: 'condominium', query: 'Golden Dolphin' })
+  });
+  const voiceCondominiumPayload = await voiceCondominium.json();
+  assert.equal(voiceCondominium.status, 200);
+  assert.ok(voiceCondominiumPayload.properties.some((item) => item.name === 'GOLDEN DOLPHIN SUPREME'));
+
+  const voiceApartment = await nativeFetch(`${baseUrl}/api/v1/voice/property-info`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-voice-agent-token' },
+    body: JSON.stringify({ kind: 'apartment', provider: 'stays', listing_id: 'QA-LISTING' })
+  });
+  const voiceApartmentPayload = await voiceApartment.json();
+  assert.equal(voiceApartment.status, 200);
+  assert.equal(voiceApartmentPayload.accommodation.listing_id, 'LG03J');
+  assert.equal(voiceApartmentPayload.accommodation.capacity, 5);
 
   // Teste 4: Busca de disponibilidade filtrada por condomínio do Imob (sem quebrar na Stays)
   upstreamCalls.length = 0;
