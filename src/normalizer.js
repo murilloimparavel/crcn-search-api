@@ -37,9 +37,9 @@ function buildBookingLink({ apartment, from, to, persons }) {
   const params = new URLSearchParams({ from, to, persons: String(persons) });
   const code = getPublicApartmentCode(apartment);
   if (code) {
-    return `https://www.centraldereservascaldas.com.br/pt/apartment/${encodeURIComponent(code)}?${params}`;
+    return `https://www.centraldereservascaldas.com/pt/apartment/${encodeURIComponent(code)}?${params}`;
   }
-  return `https://www.centraldereservascaldas.com.br/pt/search?${params}`;
+  return `https://www.centraldereservascaldas.com/pt/search?${params}`;
 }
 
 function getAmenityNames(listing, catalog = []) {

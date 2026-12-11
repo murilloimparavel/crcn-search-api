@@ -515,7 +515,7 @@ app.get('/api/v1/listings/:id', async (req, res) => {
         comodidades: getAmenityNames(listing, filters.amenities),
         imagem_principal: listing?._t_mainImageMeta?.url || null,
         imagens: images.slice(0, 20),
-        link_base: `https://www.centraldereservascaldas.com.br/pt/apartment/${encodeURIComponent(listing?.id || targetId)}`
+        link_base: `https://www.centraldereservascaldas.com/pt/apartment/${encodeURIComponent(listing?.id || targetId)}`
       }
     });
   } catch (error) {
