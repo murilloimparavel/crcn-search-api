@@ -52,3 +52,20 @@ test('flags wrong page, missing search filter, hidden and absent listings, rejec
   assert.deepEqual(compareListings([{ ...row, _idproperty: 'X' }], live, filters).issues,
     [['missing_search_filter', 'ABC'], ['wrong_link', 'ABC']]);
 });
+
+test('only the background client retries a transient read once', async () => {
+  const { CatalogClient } = require('../src/catalog-sync');
+  let attempts = 0;
+  const client = new CatalogClient({ clientId: 'qa', clientSecret: 'qa', fetchImpl: async () => {
+    attempts++;
+    throw Object.assign(new Error('timeout'), { name: 'AbortError' });
+  } });
+  assert.equal(client.timeoutMs, 30000);
+  await assert.rejects(client.request('/content/listings'), { code: 'STAYS_TIMEOUT' });
+  assert.equal(attempts, 2);
+  await assert.rejects(client.request('/other', { method: 'POST' }));
+  assert.equal(attempts, 3);
+  client.fetchImpl = async () => { attempts++; return { ok: false, status: 401 }; };
+  await assert.rejects(client.request('/content/listings'));
+  assert.equal(attempts, 4);
+});

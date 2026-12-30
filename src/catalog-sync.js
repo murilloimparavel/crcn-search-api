@@ -1,6 +1,25 @@
 const { normalizeStaysProperty, validateSourceSnapshots, validateCatalog, internalKey } = require('./property-identity');
 const { apartmentUrl } = require('./normalizer');
 
+const { StaysClient } = require('./stays-client');
+
+// Separate read-only budget. Never retry writes or authentication failures.
+class CatalogClient extends StaysClient {
+  constructor(options = {}) {
+    super({ timeoutMs: 30000, ...options });
+  }
+
+  async request(path, options) {
+    try {
+      return await super.request(path, options);
+    } catch (error) {
+      if ((options?.method || 'GET') !== 'GET' ||
+          !['STAYS_TIMEOUT', 'STAYS_NETWORK_ERROR'].includes(error.code)) throw error;
+      return super.request(path, options);
+    }
+  }
+}
+
 async function pages(client, resource) {
   const rows = [];
   const ids = new Set();
@@ -105,6 +124,7 @@ function startCatalogSync(client, target, baseline) {
       if (result.changed.length) {
         target.identityCatalog = current = result.catalog;
         client.searchFiltersExpiresAt = 0;
+        if (target.staysClient) target.staysClient.searchFiltersExpiresAt = 0;
       }
       const audit = await auditListings(client);
       const signature = JSON.stringify(audit.issues);
@@ -123,4 +143,4 @@ function startCatalogSync(client, target, baseline) {
   return refresh();
 }
 
-module.exports = { pages, readProperties, mergeProperties, compareListings, auditListings, startCatalogSync };
+module.exports = { CatalogClient, pages, readProperties, mergeProperties, compareListings, auditListings, startCatalogSync };

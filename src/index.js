@@ -1268,8 +1268,8 @@ app.use((err, req, res, next) => {
 });
 
 if (process.env.NODE_ENV === 'production' && staysClient.configured) {
-  const { startCatalogSync } = require('./catalog-sync');
-  startCatalogSync(staysClient, propertyCatalog, identityCatalog);
+  const { CatalogClient, startCatalogSync } = require('./catalog-sync');
+  startCatalogSync(new CatalogClient(), propertyCatalog, identityCatalog);
 }
 
 const server = app.listen(PORT, '0.0.0.0', () => {
