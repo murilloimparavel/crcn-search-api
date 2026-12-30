@@ -29,7 +29,8 @@ const PORT = process.env.PORT || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 const staysClient = new StaysClient();
 const imobClient = new ImobClient();
-const propertyCatalog = new PropertyCatalog({ staysClient, imobClient });
+const identityCatalog = require('../data/property-catalog.json');
+const propertyCatalog = new PropertyCatalog({ staysClient, imobClient, identityCatalog });
 const allowedOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
@@ -1265,6 +1266,11 @@ app.use((err, req, res, next) => {
     erro: 'Ocorreu um erro interno inesperado no servidor.'
   });
 });
+
+if (process.env.NODE_ENV === 'production' && staysClient.configured) {
+  const { startCatalogSync } = require('./catalog-sync');
+  startCatalogSync(staysClient, propertyCatalog, identityCatalog);
+}
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`[crcn-search-api] Servidor rodando na porta ${PORT}`);

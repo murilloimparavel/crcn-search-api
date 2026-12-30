@@ -166,6 +166,9 @@ async function main() {
   process.env.IMOB_BASE_URL = 'https://imob.test/crcn';
   process.env.IMOB_PUBLIC_BASE_URL = 'https://reservascrcn.test';
   process.env.IMOB_AUTHORIZATION = 'Basic test-token';
+  // Match the simulated Stays inventory independently of today's live availability.
+  const fixture = require('../data/property-catalog.json');
+  fixture.properties.find(row => row.property_key === 'crcn:piazza-diroma').sources.stays.status = 'active';
   require('../src/index');
 
   const baseUrl = `http://127.0.0.1:${port}`;

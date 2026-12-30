@@ -53,7 +53,15 @@ async function testPropertyCatalog() {
         }
   };
 
-  const catalog = new PropertyCatalog({ staysClient: mockStays });
+  const identityCatalog = structuredClone(require('../data/property-catalog.json'));
+  const piazza = identityCatalog.properties.find(row => row.property_key === 'crcn:piazza-diroma');
+  const catalog = new PropertyCatalog({ staysClient: mockStays, identityCatalog });
+  piazza.sources.stays.status = 'inactive';
+  const partnerOnly = await catalog.resolvePropertyFilter(piazza.property_key);
+  assert.equal(partnerOnly.type, 'imob_only');
+  assert.equal(partnerOnly.imobId, '84');
+  // The mock search filters below explicitly include Piazza.
+  piazza.sources.stays.status = 'active';
 
   // 1. Testa busca de propriedade que está no Stays
   const staysResults = await catalog.searchProperties('Thermas');
