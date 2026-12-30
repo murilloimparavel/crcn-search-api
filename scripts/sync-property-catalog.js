@@ -3,11 +3,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 require('dotenv').config({ path: path.resolve(__dirname, '../../../.env'), override: false });
-const { StaysClient } = require('../src/stays-client');
 const { PROPERTY_CATALOG_PATH } = require('../src/property-catalog');
 const { createImobCatalogFetcher, reconcileCatalog } = require('../src/property-identity');
 
-const { readProperties, mergeProperties, auditListings } = require('../src/catalog-sync');
+const { CatalogClient, readProperties, mergeProperties, auditListings } = require('../src/catalog-sync');
 const ROOT = path.join(__dirname, '..');
 const REPORT_PATH = path.join(ROOT, 'data', 'property-catalog-sync-report.json');
 const apply = process.argv.includes('--apply');
@@ -20,7 +19,7 @@ async function writeJsonAtomically(filePath, value) {
 
 async function main() {
   const fetchImob = createImobCatalogFetcher({ baseUrl: process.env.IMOB_PUBLIC_BASE_URL || 'https://reservascrcn.com.br' });
-  const staysClient = new StaysClient();
+  const staysClient = new CatalogClient();
   const catalogText = await fs.readFile(PROPERTY_CATALOG_PATH, 'utf8')
     .catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
   const existing = catalogText ? JSON.parse(catalogText) : {
