@@ -16,6 +16,14 @@ A Stays é consultada primeiro. Se a quantidade de opções elegíveis for menor
 
 O catálogo público da CRCN (`https://reservascrcn.com.br/condominio/{id}`) fornece os nomes canônicos e IDs numéricos de condomínio usados no filtro `condominio` do Imob. A busca aceita nomes exatos, parciais e pequenas variações de escrita quando há uma correspondência única; o ID resolvido é enviado ao Imob e o nome canônico do catálogo é devolvido no campo `condominio`. Consultas parciais que possam corresponder a mais de um condomínio não escolhem um ID arbitrariamente.
 
+### Sincronização de imóveis e alertas
+
+Em produção, a Search API consulta o cadastro paginado de condomínios da Stays na inicialização e 30 minutos após cada ciclo. A leitura é completa. A aplicação das mudanças é incremental por ID, em memória. O processo conserva o último catálogo válido se houver páginas repetidas, falta de IDs conhecidos ou dados inválidos. Uma unidade oculta ou inativa não deve gerar uma proposta. O site continua consultando diretamente a Stays. O monitor não grava no site, na Stays ou no Imob.
+
+A comparação usa os códigos públicos dos anúncios ativos, os caminhos de /api/accommodations no site e os filtros da busca. Nos logs, procure catalog.checked para contagens, catalog.divergence para diferenças novas ou alteradas e catalog.failed para falhas de leitura. Uma divergência persistente continua na contagem de cada ciclo. Verifique o status do anúncio e a publicação no site antes de intervir. A comparação não testa tarifas nem reserva unidades.
+
+O workflow diário das 08h23 UTC valida o catálogo e registra erros no GitHub Actions. Uma divergência impede a gravação pelo workflow. Alterações persistentes passam pelo PR do catálogo. Revise as identidades e os vínculos sugeridos antes de incorporar o arquivo à imagem. A reversão usa a imagem saudável anterior e descarta as mudanças em memória.
+
 ### Identidade interna e sincronização de condomínios
 
 `data/property-catalog.json` mantém uma identidade CRCN estável (`property_key`) e os IDs independentes de cada provedor. O catálogo inicial reúne os condomínios do portal Imob e as propriedades da Stays observadas em 15/10/2026. A API só traduz um ID Stays para um ID Imob quando o registro está marcado `verified_exact_name`, `verified_normalized_name` ou `verified_manual`; sugestões fuzzy ficam como `pending_review` e nunca alteram o filtro de disponibilidade.

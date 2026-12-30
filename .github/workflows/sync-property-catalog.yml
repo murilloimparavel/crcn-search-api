@@ -33,6 +33,15 @@ jobs:
           IMOB_PUBLIC_BASE_URL: https://reservascrcn.com.br
         run: npm run catalog:sync -- --apply
 
+      - name: Alert on incomplete sources or listing differences
+        if: failure()
+        run: |
+          echo "::error title=CRCN - Falha de catálogo::Confira catalog.checked e a origem da falha. O catálogo anterior foi mantido."
+
+      - name: Summarize incremental changes
+        run: |
+          node -e "const r=require('./data/property-catalog-sync-report.json'); console.log('Condomínios Stays', r.stays_seen, 'Inativos ou rascunhos', r.inactive.length, 'Novos', r.added.length, 'Atualizados', r.updated.length, 'Pendentes', r.pending.length)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run the complete test suite
         run: npm test
 

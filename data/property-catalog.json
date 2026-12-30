@@ -225,7 +225,7 @@
           ],
           "name": "CRCN - Casa da Madeira",
           "alternate_names": [],
-          "status": "active"
+          "status": "inactive"
         }
       },
       "match_status": "verified_exact_name"
@@ -278,7 +278,7 @@
           ],
           "name": "CRCN - Ecologic Park",
           "alternate_names": [],
-          "status": "active"
+          "status": "inactive"
         }
       },
       "match_status": "verified_exact_name"
@@ -567,7 +567,7 @@
           ],
           "name": "CRCN - Piazza diRoma",
           "alternate_names": [],
-          "status": "active"
+          "status": "inactive"
         }
       },
       "match_status": "verified_exact_name"
@@ -719,7 +719,7 @@
           ],
           "name": "CRCN - Thermas das Caldas",
           "alternate_names": [],
-          "status": "active"
+          "status": "inactive"
         }
       },
       "match_status": "verified_exact_name"
@@ -780,7 +780,7 @@
           ],
           "name": "CRCN - Vitória das Thermas",
           "alternate_names": [],
-          "status": "active"
+          "status": "inactive"
         }
       },
       "match_status": "verified_exact_name"
@@ -799,7 +799,7 @@
           ],
           "name": "CRCN - Casa com Piscina",
           "alternate_names": [],
-          "status": "active"
+          "status": "inactive"
         }
       },
       "match_status": "pending_review",
@@ -879,7 +879,7 @@
           ],
           "name": "CRCN - Amethist Tower",
           "alternate_names": [],
-          "status": "active"
+          "status": "inactive"
         }
       },
       "match_status": "pending_review",
@@ -945,9 +945,47 @@
           "https://reservascrcn.com.br/condominio/88"
         ]
       }
+    },
+    {
+      "property_key": "crcn:hotel-lago-das-brisas",
+      "canonical_name": "CRCN - Hotel Lago das Brisas",
+      "aliases": [],
+      "status": "active",
+      "sources": {
+        "imob": null,
+        "stays": {
+          "id": "6a6a07311c6f1aedf2e3971c",
+          "alternate_ids": [
+            "MW01J"
+          ],
+          "name": "CRCN - Hotel Lago das Brisas",
+          "alternate_names": [],
+          "status": "draft"
+        }
+      },
+      "match_status": "pending_review"
+    },
+    {
+      "property_key": "crcn:lagoa-hotel-com-alimentacao",
+      "canonical_name": "Lagoa Hotel  Com alimentação",
+      "aliases": [],
+      "status": "active",
+      "sources": {
+        "imob": null,
+        "stays": {
+          "id": "6afb1cfb5452000e7a04cc82",
+          "alternate_ids": [
+            "RC01J"
+          ],
+          "name": "Lagoa Hotel  Com alimentação",
+          "alternate_names": [],
+          "status": "inactive"
+        }
+      },
+      "match_status": "pending_review"
     }
   ],
-  "last_sync": "2026-10-15T19:11:00.010Z",
+  "last_sync": "2026-12-30T13:29:05.022Z",
   "reconciliation": {
     "synced_at": "2026-10-15T19:05:24.585Z",
     "imob_seen": 37,
@@ -1204,13 +1242,6 @@
   "pending_matches": [
     {
       "source": "stays",
-      "id": "6a32c14c834bbbf9de8b2ba9",
-      "name": "CRCN - Casa com Piscina",
-      "reason": "unmatched_source_record",
-      "suggestions": []
-    },
-    {
-      "source": "stays",
       "id": "6a32ce8bbf733c817978821d",
       "name": "CRCN - Ecologic Ville",
       "reason": "possible_cross_provider_match",
@@ -1226,13 +1257,6 @@
       "source": "stays",
       "id": "6a35717bb8ccf9fb21f57b2c",
       "name": "CRCN - The Villeneuve Residence",
-      "reason": "unmatched_source_record",
-      "suggestions": []
-    },
-    {
-      "source": "stays",
-      "id": "6a690a26f98f4b0dc2168ba4",
-      "name": "CRCN - Amethist Tower",
       "reason": "unmatched_source_record",
       "suggestions": []
     },
@@ -1255,6 +1279,20 @@
           "score": 0.333
         }
       ]
+    },
+    {
+      "source": "stays",
+      "id": "6a32c14c834bbbf9de8b2ba9",
+      "name": "CRCN - Casa com Piscina",
+      "reason": "unmatched_source_record",
+      "suggestions": []
+    },
+    {
+      "source": "stays",
+      "id": "6a690a26f98f4b0dc2168ba4",
+      "name": "CRCN - Amethist Tower",
+      "reason": "unmatched_source_record",
+      "suggestions": []
     }
   ]
 }
