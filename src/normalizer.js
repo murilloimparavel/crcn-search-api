@@ -33,13 +33,15 @@ function getPublicApartmentCode(listing) {
   return cleanText(listing?.id || listing?._id);
 }
 
+function apartmentUrl(apartment) {
+  const code = cleanText(apartment?.id);
+  if ((apartment?.status && apartment.status !== 'active') || !/^[a-z0-9_-]+$/i.test(code)) return null;
+  return 'https://centraldereservascaldas.com/apartamento/' + code;
+}
+
 function buildBookingLink({ apartment, from, to, persons }) {
-  const params = new URLSearchParams({ from, to, persons: String(persons) });
-  const code = getPublicApartmentCode(apartment);
-  if (code) {
-    return `https://www.centraldereservascaldas.com.br/pt/apartment/${encodeURIComponent(code)}?${params}`;
-  }
-  return `https://www.centraldereservascaldas.com.br/pt/search?${params}`;
+  const base = apartmentUrl(apartment);
+  return base ? base + '?' + new URLSearchParams({ from, to, persons }) : null;
 }
 
 function getAmenityNames(listing, catalog = []) {
@@ -100,7 +102,7 @@ function normalizeApartment({ listing, details, property, amenityCatalog = [] },
     diferenciais: highlights.join('; '),
     image: mainImage,
     images,
-    link_reserva: buildBookingLink({ apartment: listing, from, to, persons })
+    link_reserva: buildBookingLink({ apartment: details?.id ? details : listing, from, to, persons })
   };
 }
 
@@ -229,7 +231,12 @@ function getSuggestedTag(item, index, options, firstPage) {
 }
 
 function processAndRankResults(listings, criteria) {
-  const normalized = listings.map((listing) => normalizeApartment({
+  const visible = listings.filter(({ listing, details }) =>
+    (!listing?.status || listing.status === 'active') &&
+    (!details?.status || details.status === 'active') &&
+    (!details?.id || !listing?.id || details.id === listing.id) &&
+    apartmentUrl(details?.id ? details : listing));
+  const normalized = visible.map((listing) => normalizeApartment({
     ...listing,
     amenityCatalog: listing.amenityCatalog || criteria.amenityCatalog || []
   }, criteria));
@@ -263,6 +270,7 @@ module.exports = {
   imageUrls,
   getTitle,
   getAmenityNames,
+  apartmentUrl,
   buildBookingLink,
   normalizeApartment,
   normalizeProperty,

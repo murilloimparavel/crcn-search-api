@@ -1,5 +1,5 @@
 const { timingSafeEqual } = require('node:crypto');
-const { getAmenityNames, getTitle, cleanText } = require('./normalizer');
+const { getAmenityNames, getTitle, cleanText, apartmentUrl } = require('./normalizer');
 
 const PROPERTY_INFO_KINDS = new Set(['condominium', 'apartment']);
 const AVAILABILITY_FIELDS = new Set(['callId', 'from', 'to', 'persons', 'property_key', 'amenities', 'page']);
@@ -124,7 +124,7 @@ function createVoiceAgentRouter({ express, propertyCatalog, staysClient, searchA
           house_rules: cleanText(listing?._mshouserules?.pt_BR).slice(0, 700),
           amenities: getAmenityNames(listing, []).map((item) => item.slice(0, 80)).slice(0, 10),
           amenities_confirmed: Array.isArray(listing?.amenities),
-          booking_url: `https://www.centraldereservascaldas.com.br/pt/apartment/${encodeURIComponent(listing.id || listingId)}`
+          booking_url: apartmentUrl(listing)
         },
         instruction: 'Estes são dados descritivos da unidade. Não afirmam disponibilidade, reserva ou condição de pagamento.'
       });

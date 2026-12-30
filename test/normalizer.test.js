@@ -4,7 +4,7 @@ const { buildBookingLink, processAndRankResults, normalizeProperty } = require('
 const link = buildBookingLink({
   apartment: { id: 'LG03J' }, from: '2026-10-06', to: '2026-10-08', persons: 1
 });
-assert.equal(link, 'https://www.centraldereservascaldas.com.br/pt/apartment/LG03J?from=2026-10-06&to=2026-10-08&persons=1');
+assert.equal(link, 'https://centraldereservascaldas.com/apartamento/LG03J?from=2026-10-06&to=2026-10-08&persons=1');
 
 const options = processAndRankResults([
   { listing: { id: 'B', bookingPrice: { _mctotal: { BRL: 700 }, mainCurrency: 'BRL' }, _i_maxGuests: 4, amenities: [{ _id: 'pool' }] }, details: { _mstitle: { pt_BR: 'Flat Azul' }, _i_rooms: 2, _i_beds: 3, _f_bathrooms: 1, amenities: [{ _id: 'pool' }] } },
@@ -34,3 +34,14 @@ assert.equal(property.nome, 'Condomínio Central');
 assert.equal(property.cidade, 'Caldas Novas');
 
 console.log('normalizer: all tests passed');
+
+const criteria = { from: '2099-01-01', to: '2099-01-04', persons: 4, nights: 3 };
+const dynamic = processAndRankResults([
+  { listing: { id: 'NEW22' }, details: { id: 'NEW22', status: 'active' } },
+  { listing: { id: 'OLD11' }, details: { id: 'OLD11', status: 'hidden' } },
+  { listing: { id: 'MIX11' }, details: { id: 'NEW22', status: 'active' } },
+  { listing: { _id: 'internal' } }
+], criteria);
+assert.deepEqual(dynamic.map(item => item.link_reserva), [
+  'https://centraldereservascaldas.com/apartamento/NEW22?from=2099-01-01&to=2099-01-04&persons=4'
+]);

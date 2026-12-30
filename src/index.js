@@ -6,7 +6,7 @@ const { StaysClient } = require('./stays-client');
 const { ImobClient } = require('./imob-client');
 const { PropertyCatalog } = require('./property-catalog');
 const { normalizeImobListing } = require('./imob-normalizer');
-const { processAndRankResults, selectDiverseListings, assignSuggestedTags, normalizeProperty, getAmenityNames, getTitle, cleanText } = require('./normalizer');
+const { processAndRankResults, selectDiverseListings, assignSuggestedTags, normalizeProperty, getAmenityNames, getTitle, cleanText, apartmentUrl } = require('./normalizer');
 const { fetchWithDeduplication, clearCache } = require('./cache');
 const { calculateDate, todayInSaoPaulo, getNowBRT } = require('./date-calculator');
 const { createCommercialAssistantRouter } = require('./commercial-assistant');
@@ -515,7 +515,7 @@ app.get('/api/v1/listings/:id', async (req, res) => {
         comodidades: getAmenityNames(listing, filters.amenities),
         imagem_principal: listing?._t_mainImageMeta?.url || null,
         imagens: images.slice(0, 20),
-        link_base: `https://www.centraldereservascaldas.com.br/pt/apartment/${encodeURIComponent(listing?.id || targetId)}`
+        link_base: apartmentUrl(listing)
       }
     });
   } catch (error) {
