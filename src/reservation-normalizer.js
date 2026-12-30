@@ -203,6 +203,15 @@ function normalizeReservation({ reservation, payments, listing, property }) {
   ];
   const stayDetailsReady = missingStayFields.length === 0;
   const canProceed = reservationEligible && paymentEligible && stayDetailsReady;
+  // Only the public Stays id is accepted by the portal, never an OTA locator.
+  const voucherReady = canProceed && typeof reservation.id === 'string'
+    && /^[A-Z0-9]{5}$/.test(reservation.id)
+    && validStayDate(reservation.checkInDate) && validStayDate(reservation.checkOutDate)
+    && reservation.checkInDate >= todayInSaoPaulo()
+    && reservation.checkOutDate > reservation.checkInDate;
+  const voucher = voucherReady
+    ? { code_stays: reservation.id, url: 'https://portal.centraldereservascaldas.com/v/' + reservation.id }
+    : null;
   let instruction;
   if (checkout.elegivel) {
     instruction = 'Mostre apartamento, entrada e saída e pergunte se é a reserva do hóspede. Aguarde a confirmação explícita em nova mensagem, sem enviar link. Só então o especialista Booking pode enviar o checkout desta pré-reserva. Se houver divergência ou relato de cobrança, suspenda o pagamento e peça conferência. Não libere voucher.';
@@ -213,7 +222,9 @@ function normalizeReservation({ reservation, payments, listing, property }) {
   } else if (!stayDetailsReady) {
     instruction = `Faltam dados da hospedagem (${missingStayFields.join(', ')}). Não confirme todos os detalhes nem avance para coleta do voucher; encaminhe para conferência humana.`;
   } else {
-    instruction = 'Apresente os dados da hospedagem e pergunte se estão corretos. Depois da confirmação do hóspede, solicite os dados necessários para emissão do voucher.';
+    instruction = voucher
+      ? 'Confirme a hospedagem com o hóspede. Após confirmação explícita, envie voucher.url para cadastro se ainda não preenchido. Não peça documentos no chat. Não encaminhe apenas pelo canal da reserva.'
+      : 'Confirme os dados da hospedagem. Sem link validado, não improvise endereço nem peça documentos no chat.';
   }
 
   return {
@@ -221,6 +232,7 @@ function normalizeReservation({ reservation, payments, listing, property }) {
       ...status,
       pode_seguir_para_voucher: canProceed
     },
+    voucher,
     canal: channel,
     check_in: {
       data: reservation?.checkInDate || null,

@@ -17,6 +17,7 @@ const listing = { internalName: 'Apartamento 204' };
 test('returns the checkout only for a recognized pending Booking pre-reservation', () => {
   const result = normalizeReservation({ reservation, listing, payments: [pending] });
   assert.equal(result.checkout.elegivel, true);
+  assert.equal(result.voucher, null);
   assert.match(result.orientacao_para_ia, /Aguarde a confirmação explícita em nova mensagem/);
   assert.equal(result.checkout.url, 'https://centraldereservascaldas.com/checkout/QAB01');
   for (const candidate of [
@@ -73,4 +74,23 @@ test('distinguishes a partial payment from a fully covered or inconsistent balan
     assert.equal(result.checkout.elegivel, paid === 100);
     assert.equal(result.pagamento.status, paid === 300 ? 'divergente' : 'parcial');
   }
+});
+
+test('guest form uses only the verified public Stays id for eligible stays', () => {
+  const lookup = (changes = {}, payments = [{ type: 'credit', status: 'completed', _f_val: 300 }]) => normalizeReservation({
+    reservation: { ...reservation, type: 'booked', guests: 2, partnerCode: 'OTHER',
+      stats: { _f_totalPaid: 300 }, ...changes },
+    payments,
+    listing: { ...listing, _msdesc: { pt_BR: 'Apartamento de teste' } },
+    property: { internalName: 'Condomínio' }
+  });
+  assert.equal(lookup({ stats: { _f_totalPaid: 0 } }, [pending]).voucher, null);
+  for (const name of ['API booking.com', 'Direta']) {
+    assert.deepEqual(lookup({ partner: { name } }).voucher, {
+      code_stays: 'QAB01', url: 'https://portal.centraldereservascaldas.com/v/QAB01'
+    });
+  }
+  for (const changes of [{ id: undefined }, { id: '../ab' }, { type: 'reserved' },
+    { type: 'canceled' }, { checkInDate: '2020-01-01' }, { checkOutDate: '2099-01-19' },
+    { guests: null }]) assert.equal(lookup(changes).voucher, null);
 });
