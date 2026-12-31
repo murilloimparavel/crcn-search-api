@@ -71,6 +71,8 @@ A consulta usa o relatório de chegadas da Stays para o dia exato e considera re
 
 A ferramenta de disponibilidade reserva 21 segundos para responder ao CRM, cujo limite é 25 segundos. A busca de inventário Imob compartilha um prazo de 18,5 segundos contado desde o início da requisição. Operações compartilhadas podem terminar depois da resposta.
 
-Quando a Imob informa que a data não permite entrada, o resultado recebe `IMOB_CHECKIN_RESTRICTED` e status `checkin_restricted`, sem nova tentativa. A Sofia deve apresentar primeiro as opções confirmadas de outras fontes. Se não houver opções, deve seguir `instrucao_para_o_agente` e oferecer consultar a entrada um dia ou uma semana depois, mantendo a duração, o grupo e os filtros. Aguardar a escolha antes de pesquisar. Não afirmar que há vagas nas datas sugeridas nem transferir por essa restrição.
+Quando a Imob informa que a data não permite entrada, o resultado recebe `IMOB_CHECKIN_RESTRICTED` e status `checkin_restricted`, sem nova tentativa. A Sofia deve apresentar primeiro as opções confirmadas de outras fontes. Sem opções no período original, a primeira página da busca de texto consulta em paralelo as entradas um dia e sete dias depois. Preserva noites, ocupação e filtros dentro do prazo compartilhado. A voz permanece com o comportamento anterior.
+
+O campo `alternativas_cotadas` separa os dois períodos de `opcoes`, que continua exclusivo das datas originais. Apresente até duas ofertas por período cotado, com datas, nome, valor total e link completo. Pergunte se algum período serve ou se o cliente prefere outra data. Uma busca inconclusiva ou sem oferta confirmada não comprova esgotamento. Não transfira por essa restrição.
 
 Em caso de `SEARCH_DEADLINE`, informar que a consulta ficou inconclusiva e oferecer os mesmos deslocamentos de data. Não atribuir o atraso a uma restrição comercial.
