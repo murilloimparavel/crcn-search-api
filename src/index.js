@@ -293,6 +293,21 @@ function asPaymentList(response) {
   return null;
 }
 
+const { lookupHolder } = require('./holder-lookup');
+app.post('/api/v1/reservations/by-holder', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const auth = reservationLookupAuthorized(req);
+  if (!auth.authorized) return res.status(auth.configured ? 401 : 503).json({ sucesso: false });
+  try {
+    const result = await lookupHolder(staysClient, req.body);
+    logSearch('reservation.holder', { outcome: result.codigo });
+    return res.json(result);
+  } catch {
+    logSearch('reservation.holder', { outcome: 'STAYS_UNAVAILABLE' });
+    return res.status(503).json({ sucesso: false, codigo: 'STAYS_UNAVAILABLE' });
+  }
+});
+
 // Busca uma reserva pelo código externo (partnerCode). O token é obrigatório
 // porque códigos de Booking podem ser enumeráveis e a resposta contém dados da hospedagem.
 app.get('/api/v1/reservations/:partnerCode', async (req, res) => {

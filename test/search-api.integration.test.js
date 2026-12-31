@@ -56,6 +56,17 @@ global.fetch = async (input, options = {}) => {
     const count = body.guests === 5 ? 3 : 1;
     return Response.json(Array.from({ length: count }, (_, i) => staysListing(`STAY-${body.guests}-${i}`, `P-${i}`, 500 + i * 100)));
   }
+  if (url.hostname === 'stays.test' && url.pathname.endsWith('/booking/reservations-export')) {
+    assert.equal(options.method, 'POST');
+    const { from, to, dateType } = JSON.parse(options.body);
+    assert.equal(from, to);
+    assert.equal(dateType, 'arrival');
+    const row = { checkInDate: from, checkOutDate: '2027-01-15', type: 'booked', partnerName: 'Outro canal',
+      partnerCode: 'PRIVATE-CODE', client: { name: 'José Exemplo', phoneNumber: '5511999990000' } };
+    if (from === '2027-01-12') return Response.json([row, row]);
+    if (from === '2027-01-13') return Response.json({ error: true });
+    return Response.json([row, { ...row, type: 'canceled' }, { ...row, checkInDate: '2026-12-12' }]);
+  }
   if (url.hostname === 'stays.test' && url.pathname.includes('/booking/reservations/')) {
     const reservationId = decodeURIComponent(url.pathname.split('/').pop());
     const segments = url.pathname.split('/');
@@ -207,6 +218,27 @@ async function main() {
   assert.equal(reservationPayload.reserva.hospedes.total, 6);
   assert.equal(upstreamCalls.some((call) => call.url.pathname.endsWith('/booking/reservations/5237057474')), true);
   assert.equal(upstreamCalls.some((call) => call.url.pathname.includes('/booking/reservations-export')), false);
+  const holder = async (extra = {}, token = 'test-reservation-token') => {
+    const result = await nativeFetch(`${baseUrl}/api/v1/reservations/by-holder`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-reservation-lookup-token': token },
+      body: JSON.stringify({ nome_completo: ' JOSE  exemplo ', entrada: '2027-01-11', ...extra })
+    });
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    const body = await result.json();
+    assert.doesNotMatch(JSON.stringify(body), /PRIVATE-CODE|Exemplo|99999|Outro canal/i);
+    return { status: result.status, ...body };
+  };
+  assert.equal((await holder({}, 'bad')).status, 401);
+  assert.equal((await holder()).codigo, 'SOLICITAR_SAIDA');
+  assert.equal((await holder({ telefone_crm: '11999990000' })).contato_confere, true);
+  assert.equal((await holder({ saida: '2027-01-15' })).encontrada, true);
+  assert.equal((await holder({ saida: '2027-01-14' })).encontrada, false);
+  assert.equal((await holder({ entrada: '2027-01-12', saida: '2027-01-15' })).encontrada, false);
+  assert.equal((await holder({ nome_completo: 'Jose' })).codigo, 'DADOS_INCOMPLETOS');
+  assert.equal((await holder({ entrada: '2027-02-30' })).codigo, 'DADOS_INCOMPLETOS');
+  assert.equal((await holder({ entrada: '2027-01-13' })).status, 503);
+  assert.equal((await holder({ nome_completo: 'Jose Diferente', saida: '2027-01-15' })).encontrada, false);
+
   const missingLookup = await nativeFetch(`${baseUrl}/api/v1/reservations/DOES-NOT-EXIST`, {
     headers: { 'x-reservation-lookup-token': 'test-reservation-token' }
   });
