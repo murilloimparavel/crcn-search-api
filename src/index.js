@@ -7,6 +7,7 @@ const { ImobClient } = require('./imob-client');
 const { PropertyCatalog } = require('./property-catalog');
 const { normalizeImobListing } = require('./imob-normalizer');
 const { processAndRankResults, selectDiverseListings, assignSuggestedTags, normalizeProperty, getAmenityNames, getTitle, cleanText, apartmentUrl } = require('./normalizer');
+const { searchDeadline } = require('./search-deadline');
 const { fetchWithDeduplication, clearCache } = require('./cache');
 const { calculateDate, todayInSaoPaulo, getNowBRT } = require('./date-calculator');
 const { createCommercialAssistantRouter } = require('./commercial-assistant');
@@ -542,6 +543,8 @@ app.get('/api/v1/listings/:id', async (req, res) => {
 // Endpoint principal de pesquisa (suporta GET e POST para compatibilidade total com o ADK / Evo CRM)
 const searchAvailabilityHandler = async (req, res) => {
   const startedAt = Date.now();
+  const { wait, end } = searchDeadline();
+  const imobDeadline = end - 2500; // Reserve time for pricing and enrichment.
   const requestId = req.get('x-request-id') || `${startedAt}-${Math.random().toString(36).slice(2, 8)}`;
   
   const fromRaw = req.body?.from || req.body?.check_in || req.body?.checkin || req.body?.entrada || req.query.from || req.query.check_in || req.query.checkin;
@@ -675,6 +678,18 @@ const searchAvailabilityHandler = async (req, res) => {
   const candidateWindowOffset = Math.floor(pageStart / candidateSearchLimit) * candidateSearchLimit;
   const offsetWithinWindow = pageStart % candidateSearchLimit;
 
+  function suggestDates(restricted) {
+    const format = iso => iso.split('-').reverse().join('/');
+    const period = days => [validFrom.str, validTo.str].map(date => format(addDaysToIsoDate(date, days))).join(' a ');
+    const reason = restricted
+      ? `Um dos sistemas não permite entrada em ${format(validFrom.str)}.`
+      : 'A consulta demorou demais e não consegui confirmar as vagas nessas datas.';
+    return {
+      o_que_fazer: 'Não transfira por esse motivo, não repita a consulta e não afirme indisponibilidade geral. Sugira os períodos abaixo sem garantir vagas ou preços. Aguarde a escolha e consulte novamente mantendo hóspedes e filtros.',
+      sugestao_de_fala: `${reason} Posso verificar de ${period(1)} ou de ${period(7)} para ${numPersons} ${numPersons === 1 ? 'pessoa' : 'pessoas'}?`
+    };
+  }
+
   try {
     const startTime = Date.now();
     let pageCandidates = [];
@@ -685,7 +700,7 @@ const searchAvailabilityHandler = async (req, res) => {
     let resolvedProperty = null;
 
     if (filterInput.properties.length > 0) {
-      resolvedProperty = await propertyCatalog.resolvePropertyFilter(filterInput.properties[0]);
+      resolvedProperty = await wait(propertyCatalog.resolvePropertyFilter(filterInput.properties[0]));
       if (resolvedProperty?.type === 'mapping_pending') {
         return res.status(409).json({
           sucesso: false,
@@ -748,14 +763,14 @@ const searchAvailabilityHandler = async (req, res) => {
     } else {
       try {
         const staysInputProperties = resolvedProperty?.staysFilter || filterInput.properties;
-        searchFilters = await staysClient.resolveSearchFilters({
+        searchFilters = await wait(staysClient.resolveSearchFilters({
           ...filterInput,
           properties: staysInputProperties
-        });
+        }));
       } catch (error) {
         if (error.code !== 'STAYS_FILTER_NOT_FOUND' || filterInput.properties.length === 0) throw error;
         staysPropertyNotFound = true;
-        searchFilters = await staysClient.resolveSearchFilters({ ...filterInput, properties: [] });
+        searchFilters = await wait(staysClient.resolveSearchFilters({ ...filterInput, properties: [] }));
         logSearch('search.stays_property_filter_unavailable', {
           request_id: requestId,
           property_key: resolvedProperty?.propertyKey || null,
@@ -773,7 +788,7 @@ const searchAvailabilityHandler = async (req, res) => {
       _candidate_limit: candidateSearchLimit,
       _page: page
     };
-    const { data: responseData, isHit, cacheStatus } = await fetchWithDeduplication(
+    const { data: responseData, isHit, cacheStatus } = await wait(fetchWithDeduplication(
       validFrom.str,
       validTo.str,
       numPersons,
@@ -864,6 +879,7 @@ const searchAvailabilityHandler = async (req, res) => {
           try {
             imobRecords = imobQueryTarget
               ? await imobClient.searchForProperty({
+                  deadline: imobDeadline,
                   from: validFrom.str,
                   to: validTo.str,
                   persons: numPersons,
@@ -871,6 +887,7 @@ const searchAvailabilityHandler = async (req, res) => {
                   requestId
                 })
               : await imobClient.searchByOccupancyRange({
+                  deadline: imobDeadline,
                   from: validFrom.str,
                   to: validTo.str,
                   persons: numPersons,
@@ -926,6 +943,10 @@ const searchAvailabilityHandler = async (req, res) => {
           } catch (error) {
             providerResults.imob.status = 'error';
             providerResults.imob.code = error.code || 'IMOB_REQUEST_FAILED';
+            if (error.code === 'IMOB_CHECKIN_RESTRICTED') {
+              providerResults.imob.status = 'checkin_restricted';
+              logSearch('search.checkin_restricted', { request_id: requestId, provider: 'imob' });
+            }
             if (error.code === 'IMOB_MINIMUM_NIGHTS' && Number.isInteger(error.minimumNights) && error.minimumNights > nights) {
               minimumStayHandled = true;
               const alternativeTo = addDaysToIsoDate(validFrom.str, error.minimumNights);
@@ -946,6 +967,7 @@ const searchAvailabilityHandler = async (req, res) => {
               };
               try {
                 const alternativeRecords = await imobClient.searchByOccupancyRange({
+                  deadline: imobDeadline,
                   from: validFrom.str,
                   to: alternativeTo,
                   persons: numPersons,
@@ -1028,7 +1050,7 @@ const searchAvailabilityHandler = async (req, res) => {
                 alternative_options: minimumStayAlternative.opcoes.length,
                 ...(error.upstreamMessage ? { upstream_message: error.upstreamMessage } : {})
               });
-            } else {
+            } else if (error.code !== 'IMOB_CHECKIN_RESTRICTED') {
               logSearch('search.imob_error', {
                 request_id: requestId,
                 operation: 'availability_search',
@@ -1140,10 +1162,10 @@ const searchAvailabilityHandler = async (req, res) => {
               ? ['stays']
               : ['stays'];
         const providerSearchComplete = requiredProviderNames.every((name) =>
-          ['available', 'no_availability'].includes(providerResults[name]?.status)
+          ['available', 'no_availability', 'checkin_restricted'].includes(providerResults[name]?.status)
         );
         const incompleteProviders = requiredProviderNames
-          .filter((name) => !['available', 'no_availability'].includes(providerResults[name]?.status))
+          .filter((name) => !['available', 'no_availability', 'checkin_restricted'].includes(providerResults[name]?.status))
           .map((name) => ({ provider: name, status: providerResults[name]?.status || 'not_queried', code: providerResults[name]?.code || null }));
         const providerCoverageWarning = incompleteProviders.length
           ? {
@@ -1153,8 +1175,13 @@ const searchAvailabilityHandler = async (req, res) => {
           : null;
         const partialAmenityCoverage = hasAmenityPreference && providerResults.stays.status === 'no_availability' &&
           providerResults.imob.code === 'AMENITY_FILTER_UNSUPPORTED';
-        const noResultsInstruction = allOptions.length === 0
-          ? partialAmenityCoverage
+        let noResultsInstruction = null;
+        const restricted = providerResults.imob.status === 'checkin_restricted';
+        const timedOut = providerResults.imob.code === 'IMOB_TIMEOUT' || providerResults.stays.code === 'STAYS_TIMEOUT';
+        if (!allOptions.length && (restricted || timedOut)) {
+          noResultsInstruction = suggestDates(restricted);
+        } else if (!allOptions.length) {
+          noResultsInstruction = partialAmenityCoverage
             ? {
                 o_que_fazer: `A busca aplicou a comodidade somente na Stays. O Imob não permite aplicar esse filtro e não foi consultado. NÃO afirme indisponibilidade geral. Pergunte se o cliente autoriza tentar outras datas; se autorizar, altere somente as datas e mantenha ${filterInput.properties.length ? 'o mesmo condomínio, ' : ''}a mesma comodidade e os demais filtros.`,
                 sugestao_de_fala: 'Não encontrei opções com essa comodidade nas datas escolhidas na fonte que permite verificar esse filtro. O outro sistema não consegue confirmar comodidades. Você teria flexibilidade para tentar outras datas mantendo essa preferência?'
@@ -1167,8 +1194,8 @@ const searchAvailabilityHandler = async (req, res) => {
             : {
                 o_que_fazer: 'A busca não foi concluída em todos os provedores vinculados a este empreendimento. NÃO afirme que não há disponibilidade. Explique que não conseguiu confirmar a consulta e encaminhe para atendimento humano ou tente novamente após corrigir a integração.',
                 sugestao_de_fala: 'Não consegui confirmar a disponibilidade em todos os sistemas para esse empreendimento. Vou pedir para um atendente verificar para você.'
-              }
-          : null;
+              };
+        }
 
         return {
           sucesso: true,
@@ -1224,7 +1251,7 @@ const searchAvailabilityHandler = async (req, res) => {
       },
       cacheFilters,
       { cacheResult: false }
-    );
+    ));
 
     // Ajustar opções conforme limitResults solicitado e tempo de resposta
     const finalOptions = responseData.opcoes.slice(0, limitResults);
@@ -1258,6 +1285,12 @@ const searchAvailabilityHandler = async (req, res) => {
       message: error.message,
       duration_ms: Date.now() - startedAt
     });
+    if (['SEARCH_DEADLINE', 'STAYS_TIMEOUT', 'IMOB_TIMEOUT'].includes(error.code)) {
+      return res.json({
+        sucesso: false, codigo: error.code, opcoes: [],
+        instrucao_para_o_agente: suggestDates(false)
+      });
+    }
     return publicError(res, error);
   }
 };

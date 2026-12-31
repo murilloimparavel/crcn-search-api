@@ -147,7 +147,7 @@ class ImobClient {
     return Boolean(this.authorization);
   }
 
-  async search({ from, to, persons, condominiumId = null, onePerCondominium = false, requestId = null } = {}) {
+  async search({ from, to, persons, condominiumId = null, onePerCondominium = false, requestId = null, deadline = Infinity } = {}) {
     if (!this.configured) return [];
     const body = {
       rede: true,
@@ -166,8 +166,10 @@ class ImobClient {
     const startedAt = Date.now();
     for (let attempt = 1; attempt <= this.searchMaxAttempts; attempt += 1) {
       const attemptStartedAt = Date.now();
+      const remaining = deadline - attemptStartedAt;
+      if (remaining <= 0) throw new ImobError('Tempo de busca esgotado.', { code: 'IMOB_TIMEOUT' });
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), Math.min(this.timeoutMs, remaining));
       logProviderEvent('provider.request', {
         request_id: requestId,
         operation: 'availability_search',
@@ -213,6 +215,11 @@ class ImobClient {
         if (payload?.erro || payload?.error) {
           const details = getUpstreamErrorDetails(payload);
           const message = String(payload.message || payload.mensagem || payload.erro || payload.error);
+          if (/\bdata\s+n[ãa]o\s+permite\s+entrada\b/i.test(message.normalize('NFC'))) {
+            throw new ImobError('Entrada não permitida nessa data.', {
+              code: 'IMOB_CHECKIN_RESTRICTED', ...details
+            });
+          }
           const minimumNightsMatch = message.match(/min(?:imo|\.)?\s*(?:de\s*)?(\d+)\s*noites?/i);
           if (minimumNightsMatch) {
             throw new ImobError('A parceira Imob exige uma estadia mínima para esse período.', {
@@ -262,7 +269,8 @@ class ImobClient {
           : caughtError.name === 'AbortError'
             ? new ImobError('A consulta à Imob excedeu o tempo limite.', { code: 'IMOB_TIMEOUT' })
             : new ImobError('Falha de rede ao consultar a API Imob.', { code: 'IMOB_NETWORK_ERROR' });
-        const willRetry = attempt < this.searchMaxAttempts && isRetryable(error);
+        const willRetry = attempt < this.searchMaxAttempts && isRetryable(error)
+          && Date.now() + this.retryDelayMs * attempt < deadline;
         error.attempts = attempt;
         error.durationMs = Date.now() - startedAt;
         logProviderEvent('provider.failure', {
@@ -288,7 +296,7 @@ class ImobClient {
     throw new ImobError('A consulta à Imob falhou após as tentativas configuradas.', { code: 'IMOB_REQUEST_FAILED' });
   }
 
-  async searchByOccupancyRange({ from, to, persons, condominiumId = null, requestId = null } = {}) {
+  async searchByOccupancyRange({ from, to, persons, condominiumId = null, requestId = null, deadline = Infinity } = {}) {
     const partySize = Number.parseInt(persons, 10);
     if (!Number.isInteger(partySize) || partySize < 1 || partySize > 30) return [];
     const maxCapacity = Math.min(30, partySize + this.maxExtraOccupants);
@@ -298,7 +306,7 @@ class ImobClient {
       persons: partySize,
       condominiumId,
       onePerCondominium: false,
-      requestId
+      deadline, requestId
     });
     const capacityOf = (record) => Number(
       record?.maxOcupantes ?? record?.max_ocupantes ?? record?.capacidade ?? record?.maxPax
@@ -342,11 +350,11 @@ class ImobClient {
     });
   }
 
-  async searchForProperty({ from, to, persons, propertyName, requestId = null }) {
+  async searchForProperty({ from, to, persons, propertyName, requestId = null, deadline = Infinity }) {
     const query = normalizePropertyName(propertyName);
     if (!query) return [];
     if (/^\d+$/.test(query)) {
-      return this.searchByOccupancyRange({ from, to, persons, condominiumId: query, requestId });
+      return this.searchByOccupancyRange({ from, to, persons, condominiumId: query, deadline, requestId });
     }
     // Never infer an Imob condominium from the unfiltered inventory: if the
     // selected property has no results, absence in that broad sample proves

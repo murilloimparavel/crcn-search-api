@@ -53,6 +53,11 @@ global.fetch = async (input, options = {}) => {
   if (url.hostname === 'stays.test' && url.pathname.endsWith('/booking/search-listings')) {
     const body = JSON.parse(options.body || '{}');
     if ((body.properties || []).includes('6a3499da086cdffd520549e8')) return Response.json([]);
+    if (body.from === '2027-01-01') return Response.json([]);
+    if (body.from === '2027-01-08') {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return Response.json([]);
+    }
     const count = body.guests === 5 ? 3 : 1;
     return Response.json(Array.from({ length: count }, (_, i) => staysListing(`STAY-${body.guests}-${i}`, `P-${i}`, 500 + i * 100)));
   }
@@ -131,6 +136,9 @@ global.fetch = async (input, options = {}) => {
   }
   if (url.hostname === 'imob.test' && url.pathname.endsWith('/listOrcamento')) {
     const body = JSON.parse(options.body || '{}');
+    if (['2027-01-01', '2027-01-02'].includes(body.entrada)) {
+      return Response.json({ erro: 'Data não permite entrada!!' });
+    }
     if (body.entrada === '2026-11-01' && body.saida === '2026-11-02' && String(body.condominio) !== '84') {
       return Response.json({ erro: 'Min de 2 Noites' });
     }
@@ -180,10 +188,32 @@ async function main() {
   // Match the simulated Stays inventory independently of today's live availability.
   const fixture = require('../data/property-catalog.json');
   fixture.properties.find(row => row.property_key === 'crcn:piazza-diroma').sources.stays.status = 'active';
+  const deadline = require('../src/search-deadline');
+  const makeDeadline = deadline.searchDeadline;
+  let budget;
+  deadline.searchDeadline = () => makeDeadline(budget);
   require('../src/index');
 
   const baseUrl = `http://127.0.0.1:${port}`;
   await waitForHealth(`${baseUrl}/health`);
+  const search = async (from, to) => (await nativeFetch(
+    `${baseUrl}/api/v1/search?from=${from}&to=${to}&persons=4`
+  )).json();
+  const blocked = await search('2027-01-01', '2027-01-03');
+  assert.equal(blocked.provedores_consultados.imob.code, 'IMOB_CHECKIN_RESTRICTED');
+  assert.equal(blocked.opcoes.length, 0);
+  assert.equal(upstreamCalls.filter(call => call.url.hostname === 'imob.test').length, 1);
+  assert.match(blocked.instrucao_para_o_agente.o_que_fazer, /Não transfira/);
+  assert.match(blocked.instrucao_para_o_agente.sugestao_de_fala, /02.01.2027 a 04.01.2027 ou de 08.01.2027 a 10.01.2027 para 4 pessoas/);
+  const mixed = await search('2027-01-02', '2027-01-04');
+  assert.equal(mixed.provedores_consultados.imob.status, 'checkin_restricted');
+  assert.equal(mixed.opcoes.length, 1);
+  assert.equal(mixed.instrucao_para_o_agente, undefined);
+  budget = 20;
+  const slow = await search('2027-01-08', '2027-01-10');
+  budget = undefined;
+  assert.equal(slow.codigo, 'SEARCH_DEADLINE');
+  assert.match(slow.instrucao_para_o_agente.o_que_fazer, /Não transfira/);
   for (const term of ['pet', 'Pets', 'Pet friendly', 'pet_friendly']) {
     upstreamCalls.length = 0;
     const response = await nativeFetch(`${baseUrl}/api/v1/search`, {
