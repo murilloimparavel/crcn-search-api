@@ -59,3 +59,10 @@ A resposta já apresenta campos normalizados para a IA: situação da reserva, c
 Os registros ativos estão em `evo_core_custom_tools` e nas entradas correspondentes de `evo_core_agents.config.custom_tools.http_tools` do `subagent_reservas_crcn`. A ferramenta de busca de propriedade tem UUID `584dd0b6-a136-4eb8-bfc1-698f7ade0aa1`; a busca de disponibilidade mantém UUID `f25b1f02-9950-4db8-a213-2345678901bc`.
 
 Os quatro endpoints em produção apontam para o domínio HTTPS: `GET /api/v1/date/now`, `POST /api/v1/date/calculate`, `GET /api/v1/properties` e `POST /api/v1/search`.
+
+## Localização por titular
+
+Use POST /api/v1/reservations/by-holder com o mesmo cabeçalho protegido da consulta por código.
+Envie nome_completo e entrada (AAAA-MM-DD) no JSON, nunca na URL. O adaptador pode incluir telefone_crm do contato vinculado, fora dos argumentos do modelo. Quando a resposta for SOLICITAR_SAIDA, peça a data de saída e repita incluindo saida. SEM_CORRESPONDENCIA_UNICA não comprova inexistência. Não repita automaticamente uma tentativa sem dados novos.
+
+A consulta usa o relatório de chegadas da Stays para o dia exato e considera reservas booked e reserved independentemente do canal. Confere o nome inteiro sem distinção de acento, capitalização e espaços extras. Não aceita coincidência parcial. Duas reservas compatíveis impedem confirmação. A resposta confirma apenas a localização, sem revelar identificador, endereço, valores, pagamento, link ou voucher. Não autoriza alteração, cobrança ou divulgação de dados de uma reserva.
