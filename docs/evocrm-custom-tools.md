@@ -66,3 +66,11 @@ Use POST /api/v1/reservations/by-holder com o mesmo cabeçalho protegido da cons
 Envie nome_completo e entrada (AAAA-MM-DD) no JSON, nunca na URL. O adaptador pode incluir telefone_crm do contato vinculado, fora dos argumentos do modelo. Quando a resposta for SOLICITAR_SAIDA, peça a data de saída e repita incluindo saida. SEM_CORRESPONDENCIA_UNICA não comprova inexistência. Não repita automaticamente uma tentativa sem dados novos.
 
 A consulta usa o relatório de chegadas da Stays para o dia exato e considera reservas booked e reserved independentemente do canal. Confere o nome inteiro sem distinção de acento, capitalização e espaços extras. Não aceita coincidência parcial. Duas reservas compatíveis impedem confirmação. A resposta confirma apenas a localização, sem revelar identificador, endereço, valores, pagamento, link ou voucher. Não autoriza alteração, cobrança ou divulgação de dados de uma reserva.
+
+### Entrada restrita e tempo de consulta
+
+A ferramenta de disponibilidade reserva 21 segundos para responder ao CRM, cujo limite é 25 segundos. A busca de inventário Imob compartilha um prazo de 18,5 segundos contado desde o início da requisição. Operações compartilhadas podem terminar depois da resposta.
+
+Quando a Imob informa que a data não permite entrada, o resultado recebe `IMOB_CHECKIN_RESTRICTED` e status `checkin_restricted`, sem nova tentativa. A Sofia deve apresentar primeiro as opções confirmadas de outras fontes. Se não houver opções, deve seguir `instrucao_para_o_agente` e oferecer consultar a entrada um dia ou uma semana depois, mantendo a duração, o grupo e os filtros. Aguardar a escolha antes de pesquisar. Não afirmar que há vagas nas datas sugeridas nem transferir por essa restrição.
+
+Em caso de `SEARCH_DEADLINE`, informar que a consulta ficou inconclusiva e oferecer os mesmos deslocamentos de data. Não atribuir o atraso a uma restrição comercial.
