@@ -53,8 +53,9 @@ global.fetch = async (input, options = {}) => {
   if (url.hostname === 'stays.test' && url.pathname.endsWith('/booking/search-listings')) {
     const body = JSON.parse(options.body || '{}');
     if ((body.properties || []).includes('6a3499da086cdffd520549e8')) return Response.json([]);
+    if (body.from === '2027-01-08') return Response.json([staysListing('TEST8', 'TEST8', 655)]);
     if (body.from === '2027-01-01') return Response.json([]);
-    if (body.from === '2027-01-08') {
+    if (body.from === '2027-01-09') {
       await new Promise(resolve => setTimeout(resolve, 100));
       return Response.json([]);
     }
@@ -202,15 +203,40 @@ async function main() {
   const blocked = await search('2027-01-01', '2027-01-03');
   assert.equal(blocked.provedores_consultados.imob.code, 'IMOB_CHECKIN_RESTRICTED');
   assert.equal(blocked.opcoes.length, 0);
-  assert.equal(upstreamCalls.filter(call => call.url.hostname === 'imob.test').length, 1);
+  assert.equal(upstreamCalls.filter(call => call.url.hostname === 'imob.test' && JSON.parse(call.options.body).entrada === '2027-01-01').length, 1);
   assert.match(blocked.instrucao_para_o_agente.o_que_fazer, /Não transfira/);
-  assert.match(blocked.instrucao_para_o_agente.sugestao_de_fala, /02.01.2027 a 04.01.2027 ou de 08.01.2027 a 10.01.2027 para 4 pessoas/);
+  assert.deepEqual(blocked.alternativas_cotadas.map(a => a.periodo.check_in), ['2027-01-02', '2027-01-08']);
+  for (const { periodo, opcoes } of blocked.alternativas_cotadas) {
+    assert.ok(opcoes.length);
+    for (const o of opcoes) {
+      assert.ok(o.valor_total > 0);
+      assert.equal(new URL(o.link_reserva).search, `?from=${periodo.check_in}&to=${periodo.check_out}&persons=4`);
+    }
+  }
+  assert.equal(upstreamCalls.filter(c => c.url.pathname.endsWith('/booking/search-listings')).length, 3);
+  const { nearbyQuotes } = require('../src/nearby-quotes');
+  const partial = await nearbyQuotes(blocked.periodo, async (from, to, days) => {
+    if (days === 7) throw Object.assign(new Error('timeout'), { code: 'SEARCH_DEADLINE' });
+    const offer = blocked.alternativas_cotadas[0].opcoes[0];
+    return { data: { opcoes: [
+      { ...offer, valor_total: null },
+      { ...offer, link_reserva: offer.link_reserva.replace('persons=4', 'persons=1') },
+      { ...offer, link_reserva: 'https://reservascrcn.com.br/parceiro/1/11?01-01-2027,03-01-2027?s4,,' },
+      { ...offer, link_reserva: 'https://reservascrcn.com.br/parceiro/1/11?02-01-2027,04-01-2027?s4,,' }
+    ] } };
+  }, (iso, days) => new Date(Date.parse(iso) + days * 86400000).toISOString().slice(0, 10));
+  assert.equal(partial.alternativas_cotadas[0].opcoes.length, 1);
+  assert.match(partial.alternativas_cotadas[0].opcoes[0].link_reserva, /02-01-2027,04-01-2027/);
+  assert.equal(partial.alternativas_cotadas[1].status, 'inconclusivo');
+  const empty = await nearbyQuotes(blocked.periodo, async () => ({ data: { opcoes: [] } }), iso => iso);
+  assert.match(empty.instrucao_para_o_agente.o_que_fazer, /Não foi possível confirmar/);
   const mixed = await search('2027-01-02', '2027-01-04');
   assert.equal(mixed.provedores_consultados.imob.status, 'checkin_restricted');
   assert.equal(mixed.opcoes.length, 1);
+  assert.equal(mixed.alternativas_cotadas, undefined);
   assert.equal(mixed.instrucao_para_o_agente, undefined);
   budget = 20;
-  const slow = await search('2027-01-08', '2027-01-10');
+  const slow = await search('2027-01-09', '2027-01-11');
   budget = undefined;
   assert.equal(slow.codigo, 'SEARCH_DEADLINE');
   assert.match(slow.instrucao_para_o_agente.o_que_fazer, /Não transfira/);

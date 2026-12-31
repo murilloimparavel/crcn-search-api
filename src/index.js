@@ -7,6 +7,7 @@ const { ImobClient } = require('./imob-client');
 const { PropertyCatalog } = require('./property-catalog');
 const { normalizeImobListing } = require('./imob-normalizer');
 const { processAndRankResults, selectDiverseListings, assignSuggestedTags, normalizeProperty, getAmenityNames, getTitle, cleanText, apartmentUrl } = require('./normalizer');
+const { nearbyQuotes } = require('./nearby-quotes');
 const { searchDeadline } = require('./search-deadline');
 const { fetchWithDeduplication, clearCache } = require('./cache');
 const { calculateDate, todayInSaoPaulo, getNowBRT } = require('./date-calculator');
@@ -692,7 +693,7 @@ const searchAvailabilityHandler = async (req, res) => {
 
   try {
     const startTime = Date.now();
-    let pageCandidates = [];
+    let originalCandidates = [];
 
     // 6. Busca com cache e resolução unificada de propriedade (Stays + Imob)
     let staysPropertyNotFound = false;
@@ -788,12 +789,14 @@ const searchAvailabilityHandler = async (req, res) => {
       _candidate_limit: candidateSearchLimit,
       _page: page
     };
-    const { data: responseData, isHit, cacheStatus } = await wait(fetchWithDeduplication(
-      validFrom.str,
-      validTo.str,
+    const rootRequestId = requestId;
+    const searchPeriod = (fromIso, toIso, shift = 0) => wait(fetchWithDeduplication(
+      fromIso,
+      toIso,
       numPersons,
       limitResults,
       async () => {
+        const requestId = shift ? `${rootRequestId}-plus-${shift}` : rootRequestId;
         // A Stays já retorna preço oficial; a API enriquece somente as opções entregues à IA.
         const candidateCacheFilters = {
           ...searchFilters,
@@ -821,13 +824,13 @@ const searchAvailabilityHandler = async (req, res) => {
           if (resolvedProperty?.type !== 'imob_only') providerResults.stays.status = 'queried';
           try {
             const cachedStays = await fetchWithDeduplication(
-              validFrom.str,
-              validTo.str,
+              fromIso,
+              toIso,
               numPersons,
               candidateSearchLimit,
               () => staysClient.search({
-                from: validFrom.str,
-                to: validTo.str,
+                from: fromIso,
+                to: toIso,
                 persons: numPersons,
                 limit: candidateSearchLimit,
                 skip: candidateWindowOffset,
@@ -880,16 +883,16 @@ const searchAvailabilityHandler = async (req, res) => {
             imobRecords = imobQueryTarget
               ? await imobClient.searchForProperty({
                   deadline: imobDeadline,
-                  from: validFrom.str,
-                  to: validTo.str,
+                  from: fromIso,
+                  to: toIso,
                   persons: numPersons,
                   propertyName: imobQueryTarget,
                   requestId
                 })
               : await imobClient.searchByOccupancyRange({
                   deadline: imobDeadline,
-                  from: validFrom.str,
-                  to: validTo.str,
+                  from: fromIso,
+                  to: toIso,
                   persons: numPersons,
                   requestId
                 });
@@ -947,14 +950,14 @@ const searchAvailabilityHandler = async (req, res) => {
               providerResults.imob.status = 'checkin_restricted';
               logSearch('search.checkin_restricted', { request_id: requestId, provider: 'imob' });
             }
-            if (error.code === 'IMOB_MINIMUM_NIGHTS' && Number.isInteger(error.minimumNights) && error.minimumNights > nights) {
+            if (!shift && error.code === 'IMOB_MINIMUM_NIGHTS' && Number.isInteger(error.minimumNights) && error.minimumNights > nights) {
               minimumStayHandled = true;
-              const alternativeTo = addDaysToIsoDate(validFrom.str, error.minimumNights);
+              const alternativeTo = addDaysToIsoDate(fromIso, error.minimumNights);
               minimumStayAlternative = {
                 minimo_noites: error.minimumNights,
                 total_encontrados: 0,
                 periodo: {
-                  check_in: validFrom.str,
+                  check_in: fromIso,
                   check_out: alternativeTo,
                   noites: error.minimumNights,
                   hospedes: numPersons
@@ -968,14 +971,14 @@ const searchAvailabilityHandler = async (req, res) => {
               try {
                 const alternativeRecords = await imobClient.searchByOccupancyRange({
                   deadline: imobDeadline,
-                  from: validFrom.str,
+                  from: fromIso,
                   to: alternativeTo,
                   persons: numPersons,
                   condominiumId: resolvedProperty?.imobId || null,
                   requestId
                 });
                 const alternativeCriteria = {
-                  from: validFrom.str,
+                  from: fromIso,
                   to: alternativeTo,
                   persons: numPersons,
                   nights: error.minimumNights,
@@ -990,7 +993,7 @@ const searchAvailabilityHandler = async (req, res) => {
                   try {
                     const pixPrice = await imobClient.getPixPrice({
                       listingId: option.id,
-                      from: validFrom.str,
+                      from: fromIso,
                       to: alternativeTo,
                       persons: numPersons
                     });
@@ -1018,8 +1021,8 @@ const searchAvailabilityHandler = async (req, res) => {
                 }
                 logSearch('search.imob_minimum_stay_fallback', {
                   request_id: requestId,
-                  requested_from: validFrom.str,
-                  requested_to: validTo.str,
+                  requested_from: fromIso,
+                  requested_to: toIso,
                   alternative_to: alternativeTo,
                   persons: numPersons,
                   minimum_nights: error.minimumNights,
@@ -1078,8 +1081,8 @@ const searchAvailabilityHandler = async (req, res) => {
         }
 
         const nightsCriteria = {
-          from: validFrom.str,
-          to: validTo.str,
+          from: fromIso,
+          to: toIso,
           persons: numPersons,
           nights,
           page
@@ -1106,7 +1109,7 @@ const searchAvailabilityHandler = async (req, res) => {
           ...orderedListings.map((listing) => ({ provider: 'stays', listing })),
           ...diversifiedImob.map((listing) => ({ provider: 'imob', listing }))
         ];
-        pageCandidates = portfolio.slice(offsetWithinWindow, offsetWithinWindow + limitResults);
+        const pageCandidates = portfolio.slice(offsetWithinWindow, offsetWithinWindow + limitResults);
 
         // Otimização: Cota preço PIX SOMENTE para as opções do Imob que realmente entrarão na página!
         const imobRecordsById = new Map(imobCandidates.map((i) => [String(i.record?.id), i.record]));
@@ -1116,8 +1119,8 @@ const searchAvailabilityHandler = async (req, res) => {
           try {
             const pixPrice = await imobClient.getPixPrice({
               listingId: opt.id,
-              from: validFrom.str,
-              to: validTo.str,
+              from: fromIso,
+              to: toIso,
               persons: numPersons
             });
             if (pixPrice) {
@@ -1134,6 +1137,7 @@ const searchAvailabilityHandler = async (req, res) => {
           }
         }));
 
+        if (!shift) originalCandidates = pageCandidates;
         const selectedStays = pageCandidates.filter((c) => c.provider === 'stays').map((c) => c.listing);
         const enrichedListings = selectedStays.length ? await staysClient.enrichListings(selectedStays) : [];
         const staysOptions = processAndRankResults(enrichedListings, nightsCriteria);
@@ -1206,8 +1210,8 @@ const searchAvailabilityHandler = async (req, res) => {
           proxima_pagina: hasMore ? page + 1 : null,
           relogio_oficial: today.relogio,
           periodo: {
-            check_in: validFrom.str,
-            check_out: validTo.str,
+            check_in: fromIso,
+            check_out: toIso,
             noites: nights,
             hospedes: numPersons
           },
@@ -1253,12 +1257,19 @@ const searchAvailabilityHandler = async (req, res) => {
       { cacheResult: false }
     ));
 
+    const { data: responseData, isHit, cacheStatus } = await searchPeriod(validFrom.str, validTo.str);
+    const alternatives = page === 1 && !req.voiceAgentSearch && !responseData.opcoes.length &&
+      responseData.provedores_consultados.imob.status === 'checkin_restricted'
+      ? await nearbyQuotes(responseData.periodo, searchPeriod, addDaysToIsoDate)
+      : {};
+
     // Ajustar opções conforme limitResults solicitado e tempo de resposta
     const finalOptions = responseData.opcoes.slice(0, limitResults);
     
     res.setHeader('X-Cache', cacheStatus || (isHit ? 'HIT' : 'MISS'));
     const payload = {
       ...responseData,
+      ...alternatives,
       tempo_resposta_ms: isHit ? 5 : (Date.now() - startTime),
       opcoes: finalOptions
     };
@@ -1271,8 +1282,8 @@ const searchAvailabilityHandler = async (req, res) => {
       total_encontrados: responseData.total_encontrados,
       returned_options: finalOptions.length,
       provider_results: {
-        stays: pageCandidates.filter((candidate) => candidate.provider === 'stays').length,
-        imob: pageCandidates.filter((candidate) => candidate.provider === 'imob').length
+        stays: originalCandidates.filter((candidate) => candidate.provider === 'stays').length,
+        imob: originalCandidates.filter((candidate) => candidate.provider === 'imob').length
       },
       provider_searches: responseData.provedores_consultados,
       duration_ms: Date.now() - startedAt
