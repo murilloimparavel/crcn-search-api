@@ -3,7 +3,11 @@ const { cleanText } = require('./normalizer');
 // Keep list boundaries and headings. Flattening can invert "não inclusos".
 function publicText(field) {
   if (typeof field?.pt_BR !== 'string') return '';
-  return field.pt_BR.replace(/<br\b[^>]*>|<\/(?:li|div|p|h[1-6])>/gi, '\n')
+  // Listing promotions are not a verified quote. Keep exclusions, fees and
+  // surrounding text. Never drop a complete line containing a policy.
+  return field.pt_BR
+    .replace(/\b(enxoval|aluguel)[ \t]+com\s+at[ée]\s+\d{1,3}(?:[.,]\d+)?\s*%\s+de\s+desconto(?=\s*[!.]|$)/giu, '$1')
+    .replace(/<br\b[^>]*>|<\/(?:li|div|p|h[1-6])>/gi, '\n')
     .split(/\r?\n/).map(cleanText).filter(Boolean).join('\n');
 }
 

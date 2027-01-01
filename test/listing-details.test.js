@@ -67,3 +67,24 @@ test('a ferramenta de leitura cobre os agentes que respondem ao cliente', () => 
     'subagent_posvenda_crcn', 'subagent_reservas_crcn'
   ]);
 });
+
+test('complementos de concisão são exclusivos de Reservas e Booking', () => {
+  assert.deepEqual(Object.keys(tool.agent_append).sort(), [
+    'subagent_posvenda_booking_crcn', 'subagent_reservas_crcn'
+  ]);
+  for (const [agent, instruction] of Object.entries(tool.agent_append)) {
+    assert.ok(tool.agents.includes(agent));
+    assert.match(instruction, /duas frases/);
+    assert.match(instruction, /desconto/);
+  }
+});
+
+test('detalhes não anunciam percentual promocional nem removem taxas ou negativas', async () => {
+  const {data} = await invoke('LG16J', () => ({
+    id:'LG16J',status:'active',
+    _msdesc:{pt_BR:'Não incluído: enxoval<br>Aluguel com até 50% de desconto! Consulte o preço.'},
+    _msnotes:{pt_BR:'Aluguel com até 15,5% de desconto. Taxa de 10%. Sem desconto no feriado. Não conte com até 20% de desconto.'}
+  }));
+  assert.equal(data.textos.descricao,'Não incluído: enxoval\nAluguel! Consulte o preço.');
+  assert.equal(data.textos.observacoes,'Aluguel. Taxa de 10%. Sem desconto no feriado. Não conte com até 20% de desconto.');
+});
