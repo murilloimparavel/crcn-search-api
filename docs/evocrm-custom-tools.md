@@ -46,7 +46,11 @@ O filtro `amenities` é verificado somente na Stays. O Imob não aplica esse fil
 
 ## Detalhes de uma acomodação
 
-A rota existente para consulta de um apartamento específico é `GET /api/v1/listings/{id}`. Uma tool `consultar_acomodacao_crcn` pode usar `id` como parâmetro de caminho para recuperar descrição, capacidade, quartos, camas, banheiros, regras, comodidades e imagens.
+A rota `GET /api/v1/listings/{id}` continua oferecendo a ficha resumida e imagens. A ferramenta candidata `consultar_detalhes_acomodacao_crcn` consulta o anúncio por `GET /api/v1/listing-details?listingId=LG16J`. A resposta contém apenas a identificação e as seções públicas em português. Cada chamada consulta a Stays. A ficha omite a expressão promocional de percentual de desconto sobre enxoval ou aluguel. Para preços, usar a cotação vigente. A rota não copia anúncios para o índice de conhecimento, não faz cotação e não consulta dados de hóspedes.
+
+O arquivo [config/sofia-detalhes.json](../config/sofia-detalhes.json) é uma proposta de configuração, sem instalação automática. Para cada ambiente, usar a origem HTTPS aprovada da Search API e o caminho `endpoint`. Registrar os campos name, description, method e query_params. Os campos agents, instruction_append e agent_append são instruções para montagem dos candidatos, fora do corpo de criação da ferramenta. Conferir o UUID de cada agente, preservar instruções e vínculos atuais, acrescentar uma vez a regra comum e o complemento de agent_append correspondente ao nome do agente, quando existir e vincular o ID da ferramenta a custom_tool_ids. Publicar o endpoint e validar a leitura antes de habilitar os vínculos. Para reverter, remover a regra e o vínculo adicionados antes de retirar a rota.
+
+A base editorial pode explicar como solicitar enxoval ou lidar com conflitos. Nunca generalizar a regra de um apartamento para outro. Se a oferta contratada divergir do anúncio atual, manter o combinado e buscar confirmação da divergência.
 
 ## Consulta de reserva para o pós-vendas
 
