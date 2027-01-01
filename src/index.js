@@ -480,6 +480,8 @@ app.get('/api/v1/properties', async (req, res) => {
 });
 
 // Detalhes ricos de uma acomodação específica, sem iniciar checkout ou criar reserva.
+app.get('/api/v1/listing-details', require('./listing-details').listingDetails(staysClient));
+
 app.get('/api/v1/listings/:id', async (req, res) => {
   const targetId = req.params.id;
   const isNumeric = /^\d+$/.test(targetId);

@@ -114,6 +114,10 @@ global.fetch = async (input, options = {}) => {
   }
   if (url.hostname === 'stays.test' && url.pathname.includes('/content/listings/')) {
     const id = decodeURIComponent(url.pathname.split('/').pop());
+    if (id === 'LG16J') return Response.json({
+      id, status: 'active', _mssummary: { pt_BR: 'Cozinha equipada' },
+      _msdesc: { pt_BR: 'Não incluído<br>Enxoval' }
+    });
     if (id === 'QA-LISTING') return Response.json({
       id: 'LG03J', _mstitle: { pt_BR: 'Aquarius Flat Apto D 704' },
       _msdesc: { pt_BR: 'Apartamento de teste controlado, com cozinha e varanda.' },
@@ -197,6 +201,10 @@ async function main() {
 
   const baseUrl = `http://127.0.0.1:${port}`;
   await waitForHealth(`${baseUrl}/health`);
+  const details = require('../config/sofia-detalhes.json');
+  const unit = await nativeFetch(baseUrl + details.endpoint + '?listingId=LG16J');
+  assert.equal(unit.status, 200);
+  assert.equal((await unit.json()).textos.descricao, 'Não incluído\nEnxoval');
   const search = async (from, to) => (await nativeFetch(
     `${baseUrl}/api/v1/search?from=${from}&to=${to}&persons=4`
   )).json();
