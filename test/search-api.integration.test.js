@@ -78,7 +78,7 @@ global.fetch = async (input, options = {}) => {
     const segments = url.pathname.split('/');
     const qaCode = decodeURIComponent(segments[segments.indexOf('reservations') + 1]).replace(/-internal$/, '');
     if (qaCode === 'QA-UNAVAILABLE') return Response.json({ message: 'Unavailable' }, { status: 503 });
-    const qaStatus = { 'QA-PAID': 'completed', 'QA-PUBLIC': 'completed', 'QA-MISMATCH': 'completed', 'QA-PENDING': 'pending', 'QA-PARTIAL': 'completed', 'QA-CANCELED': 'completed' };
+    const qaStatus = { 'QA-REGISTERED': 'pending', 'QA-PAID': 'completed', 'QA-PUBLIC': 'completed', 'QA-MISMATCH': 'completed', 'QA-PENDING': 'pending', 'QA-PARTIAL': 'completed', 'QA-CANCELED': 'completed' };
     if (Object.hasOwn(qaStatus, qaCode)) {
       if (url.pathname.endsWith('/payments')) return Response.json([
         { type: 'credit', status: qaStatus[qaCode], _f_val: qaCode === 'QA-PARTIAL' ? 150 : 470 }
@@ -89,7 +89,8 @@ global.fetch = async (input, options = {}) => {
         partnerCode: qaCode === 'QA-PUBLIC' || qaCode === 'QA-MISMATCH' ? 'other-partner' : qaCode,
         _idlisting: 'QA-LISTING',
         type: qaCode === 'QA-CANCELED' ? 'canceled' : 'booked',
-        partner: { name: 'Reserva direta QA' }, checkInDate: '2026-11-06', checkOutDate: '2026-11-08',
+        ...(qaCode === 'QA-REGISTERED' ? { stats: { _f_totalPaid: 470 } } : {}),
+        partner: { name: qaCode === 'QA-REGISTERED' ? 'API booking.com' : 'Reserva direta QA' }, checkInDate: '2026-11-06', checkOutDate: '2026-11-08',
         guests: 3, guestsDetails: { adults: 3 }, price: { currency: 'BRL', _f_total: 470 }
       });
     }
@@ -315,7 +316,7 @@ async function main() {
 
   for (const [code, payment, eligible] of [
     ['QA-PAID', 'pago', true], ['QA-PUBLIC', 'pago', true], ['QA-PENDING', 'pendente', false],
-    ['QA-PARTIAL', 'parcial', false], ['QA-CANCELED', 'pago', false]
+    ['QA-REGISTERED', 'pendente', false], ['QA-PARTIAL', 'parcial', false], ['QA-CANCELED', 'pago', false]
   ]) {
     const lookup = await nativeFetch(`${baseUrl}/api/v1/reservations/${code}`, {
       headers: { 'x-reservation-lookup-token': 'test-reservation-token' }
@@ -325,6 +326,12 @@ async function main() {
     assert.equal(body.encontrada, true);
     assert.equal(body.reserva.pagamento.status, payment);
     assert.equal(body.reserva.status.pode_seguir_para_voucher, eligible);
+    if (code === 'QA-REGISTERED') {
+      assert.equal(body.reserva.checkout.url, null);
+      assert.equal(body.reserva.voucher, null);
+      assert.match(body.reserva.pagamento.nome_status, /integral registrado/i);
+      assert.match(body.reserva.orientacao_para_ia, /conferência financeira/i);
+    }
     // Only synthetic fixtures may be exported for downstream model tests.
     if (process.env.QA_EXPORT_DIR) {
       const fs = require('node:fs');

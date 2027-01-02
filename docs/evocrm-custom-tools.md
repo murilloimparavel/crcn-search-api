@@ -58,6 +58,11 @@ Configure uma tool somente de leitura para `GET https://search-api.caldasindica.
 
 A resposta já apresenta campos normalizados para a IA: situação da reserva, canal, entrada/saída com horários, hóspedes, apartamento, condomínio, descrição, pagamentos e `orientacao_para_ia`. A rota não expõe dados pessoais do titular. Trate HTTP 404 como código não localizado e HTTP 409 como código ambíguo; não tente enumerar códigos. Só prossiga para dados de voucher quando `reserva.status.pode_seguir_para_voucher` for `true` e depois da confirmação dos detalhes pelo hóspede. Pendências ou divergências financeiras devem ser encaminhadas para conferência humana/financeira.
 
+Para uma reserva confirmada (`booked`) de `API booking.com` em BRL, quando o total positivo da reserva coincide com o resumo pago da Stays e com um único crédito pendente, a resposta usa `pagamento.status=pendente` e `regra_aplicada=integral_registrado_a_confirmar`. O valor está registrado e aguarda conferência. Não some o resumo e o lançamento. O campo legado `valor_pendente` indica créditos a confirmar e não o saldo a cobrar do hóspede. Débitos não entram na soma dos créditos.
+
+A regra não infere forma de pagamento ou lançamento manual. Não comprova liquidação bancária, não libera checkout ou voucher e não executa transferência, cancelamento ou reembolso. Preserve o contexto da solicitação e os comprovantes já enviados. Se houver outros créditos, valores inconsistentes ou uma pré-reserva, continuam valendo as regras anteriores.
+
+
 ## Registro no EvoCRM
 
 Os registros ativos estão em `evo_core_custom_tools` e nas entradas correspondentes de `evo_core_agents.config.custom_tools.http_tools` do `subagent_reservas_crcn`. A ferramenta de busca de propriedade tem UUID `584dd0b6-a136-4eb8-bfc1-698f7ade0aa1`; a busca de disponibilidade mantém UUID `f25b1f02-9950-4db8-a213-2345678901bc`.
