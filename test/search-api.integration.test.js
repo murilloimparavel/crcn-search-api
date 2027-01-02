@@ -39,9 +39,32 @@ const piazzaImobRecord = {
   linkParceiro: 'https://reservascrcn.com.br/parceiro/1/2084?24-12-2026,27-12-2026?s1,,'
 };
 
+let summaryRequests = 0;
+let checkoutScenario;
 global.fetch = async (input, options = {}) => {
   const url = new URL(input);
   upstreamCalls.push({ url, options });
+  if (url.hostname === 'centraldereservascaldas.com') {
+    summaryRequests++;
+    assert.equal(url.href, 'https://centraldereservascaldas.com/api/existing-reservations/QA19J/checkout-summary');
+    assert.equal(options.method, 'GET');
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(options.headers, { Accept: 'application/json' });
+    assert.equal(options.body, undefined);
+    if (checkoutScenario === 'offline') throw new Error('temporary outage');
+    if (checkoutScenario === 'unavailable') return Response.json({ success: false }, { status: 503 });
+    const partial = checkoutScenario === 'partial';
+    const balance = partial ? 57194 : 77194;
+    return Response.json({ success: true, reservation: {
+      code: 'QA19J', partnerCode: partial ? 'QA-BALANCE' : 'QA-BEFORE', listingId: 'QA-LISTING',
+      status: partial ? 'booked' : 'reserved',
+      checkIn: '2099-01-02', checkOut: '2099-01-04', totalCents: 77194,
+      balanceStatus: 'unrecorded_candidate', candidateBalanceCents: balance, outstandingBalanceCents: balance,
+      paymentEnabled: true, paymentMethods: ['pix', 'card'],
+      paymentPlans: { full: { methods: ['pix', 'card'], amountCents: balance } },
+      url: 'https://invalid.example/', propertyDetails: { description: 'do not copy' }
+    } });
+  }
   if (url.hostname === 'stays.test' && url.pathname.endsWith('/booking/searchfilter')) {
     return Response.json({
       amenities: [{ _id: 'pool-open', _mstitle: { pt_BR: 'Piscina ao ar livre (Compartilhada)' } }], inventory: [], properties: [
@@ -77,6 +100,18 @@ global.fetch = async (input, options = {}) => {
     const reservationId = decodeURIComponent(url.pathname.split('/').pop());
     const segments = url.pathname.split('/');
     const qaCode = decodeURIComponent(segments[segments.indexOf('reservations') + 1]).replace(/-internal$/, '');
+    if (['QA-BEFORE', 'QA-BALANCE', 'QA-AFTER'].includes(qaCode)) {
+      const paid = qaCode === 'QA-AFTER' ? 771.94 : qaCode === 'QA-BALANCE' ? 200 : 0;
+      const debit = { type: 'debit', status: 'pending', _f_val: 115.79 };
+      if (url.pathname.endsWith('/payments')) return Response.json(paid
+        ? [debit, { type: 'credit', status: paid === 200 ? 'completed' : 'pending', _f_val: paid }] : [debit]);
+      return Response.json({
+        _id: qaCode + '-internal', id: 'QA19J', partnerCode: qaCode, _idlisting: 'QA-LISTING',
+        type: paid ? 'booked' : 'reserved', partner: { name: 'API booking.com' },
+        checkInDate: '2099-01-02', checkOutDate: '2099-01-04', guests: 2,
+        price: { currency: 'BRL', _f_total: 771.94 }, stats: { _f_totalPaid: paid }
+      });
+    }
     if (qaCode === 'QA-UNAVAILABLE') return Response.json({ message: 'Unavailable' }, { status: 503 });
     const qaStatus = { 'QA-REGISTERED': 'pending', 'QA-PAID': 'completed', 'QA-PUBLIC': 'completed', 'QA-MISMATCH': 'completed', 'QA-PENDING': 'pending', 'QA-PARTIAL': 'completed', 'QA-CANCELED': 'completed' };
     if (Object.hasOwn(qaStatus, qaCode)) {
@@ -313,6 +348,39 @@ async function main() {
   assert.equal(missingPayload.encontrada, false);
   assert.equal(missingPayload.codigo, 'RESERVATION_NOT_FOUND');
   assert.ok(missingPayload.request_id);
+
+  // Synthetic replay with future dates. Never request a real payment URL.
+  for (const [scenario, code, expected] of [
+    ['initial', 'QA-BEFORE', 77194], ['paid', 'QA-AFTER', 0], ['partial', 'QA-BALANCE', 57194],
+    ['offline', 'QA-BEFORE', 0], ['unavailable', 'QA-BEFORE', 0]
+  ]) {
+    checkoutScenario = scenario;
+    const allowed = expected > 0;
+    const response = await nativeFetch(baseUrl + '/api/v1/reservations/' + code, {
+      headers: { 'x-reservation-lookup-token': 'test-reservation-token' }
+    });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    const { reserva, avisos } = await response.json();
+    if (code === 'QA-BEFORE' && !allowed) assert.ok(avisos.some(note => note.includes('validar o saldo')));
+    assert.equal(reserva.checkout.elegivel, allowed);
+    assert.equal(reserva.voucher, null);
+    assert.doesNotMatch(JSON.stringify(reserva), /invalid.example|do not copy/);
+    if (allowed) {
+      assert.equal(reserva.pagamento.status, scenario === 'partial' ? 'parcial' : 'sem_pagamento');
+      assert.equal(reserva.checkout.url, 'https://centraldereservascaldas.com/checkout/QA19J');
+      assert.equal(reserva.checkout.saldo_centavos, expected);
+      assert.deepEqual(reserva.checkout.metodos, ['pix', 'card']);
+      assert.match(reserva.orientacao_para_ia, /checkout.url/);
+    } else {
+      assert.equal(reserva.checkout.url, null);
+      if (code === 'QA-AFTER') {
+        assert.equal(reserva.pagamento.regra_aplicada, 'integral_registrado_a_confirmar');
+        assert.equal(summaryRequests, 1);
+      }
+    }
+  }
+  assert.equal(summaryRequests, 4);
 
   for (const [code, payment, eligible] of [
     ['QA-PAID', 'pago', true], ['QA-PUBLIC', 'pago', true], ['QA-PENDING', 'pendente', false],

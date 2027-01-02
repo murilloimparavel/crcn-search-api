@@ -58,6 +58,18 @@ Configure uma tool somente de leitura para `GET https://search-api.caldasindica.
 
 A resposta já apresenta campos normalizados para a IA: situação da reserva, canal, entrada/saída com horários, hóspedes, apartamento, condomínio, descrição, pagamentos e `orientacao_para_ia`. A rota não expõe dados pessoais do titular. Trate HTTP 404 como código não localizado e HTTP 409 como código ambíguo; não tente enumerar códigos. Só prossiga para dados de voucher quando `reserva.status.pode_seguir_para_voucher` for `true` e depois da confirmação dos detalhes pelo hóspede. Pendências ou divergências financeiras devem ser encaminhadas para conferência humana/financeira.
 
+### Checkout da Booking
+
+A ferramenta existente continua usando a consulta da reserva. Leia `reserva.checkout` do resultado atual. Só forneça ao hóspede a URL HTTPS retornada quando `elegivel=true`, após reconhecer a reserva e confirmar unidade e datas. Não gere URL por conta própria. Preserve o pedido original quando o cliente responder apenas “sim”. Não repita o link sem necessidade.
+
+A Search API faz apenas GET de `https://centraldereservascaldas.com/api/existing-reservations/{codigoStays}/checkout-summary` sem enviar credenciais da Stays ou do CRM. Usa prazo de quatro segundos e rejeita redirecionamentos. Não cria sessão de cobrança, Pix ou pedido. O resumo só autoriza o link se corresponder ao registro da Stays, ao período, à unidade, ao saldo em centavos e ao plano integral do saldo com pelo menos um método comum. Uma oferta apenas de entrada não habilita o saldo total. O checkout revalida o pagamento quando o cliente avança.
+
+- `checkout.url` usa `https://centraldereservascaldas.com/checkout/{codigoStays}` com o código público da Stays. O código da Booking serve para a busca.
+- `saldo_centavos` é o valor integral ainda devido. `valor_saldo` é esse mesmo valor em BRL. `metodos` pode conter `pix` e `card`. Não use `pagamento.valor_pendente` para calcular a cobrança.
+- Um débito isolado não é crédito do hóspede. Pré-reserva com zero explicitamente informado pode ter saldo integral. A reserva confirmada com entrada registrada pode ter saldo parcial. Relato de outra cobrança não contabilizada, contestação ou cancelamento interrompe a oferta.
+- Falha de rede, ausência de resumo, divergência ou método indisponível bloqueiam a URL. Não ofereça chave Pix avulsa. O log registra apenas o estado da consulta e a elegibilidade junto aos metadados existentes.
+- `config/sofia-checkout-candidato.json` contém substituições propostas para o agente Booking. Compare o hash da instrução antes da aplicação. Substitua o campo inteiro, inclusive o modelo multilinha. Este arquivo não ativa instruções no CRM.
+
 Para uma reserva confirmada (`booked`) de `API booking.com` em BRL, quando o total positivo da reserva coincide com o resumo pago da Stays e com um único crédito pendente, a resposta usa `pagamento.status=pendente` e `regra_aplicada=integral_registrado_a_confirmar`. O valor está registrado e aguarda conferência. Não some o resumo e o lançamento. O campo legado `valor_pendente` indica créditos a confirmar e não o saldo a cobrar do hóspede. Débitos não entram na soma dos créditos.
 
 A regra não infere forma de pagamento ou lançamento manual. Não comprova liquidação bancária, não libera checkout ou voucher e não executa transferência, cancelamento ou reembolso. Preserve o contexto da solicitação e os comprovantes já enviados. Se houver outros créditos, valores inconsistentes ou uma pré-reserva, continuam valendo as regras anteriores.
