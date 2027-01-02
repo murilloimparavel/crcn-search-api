@@ -1,3 +1,4 @@
+const { normalizeCheckout, isBookingCheckoutChannel, validStayDate } = require('./checkout-summary');
 const { cleanText } = require('./normalizer');
 const { todayInSaoPaulo } = require('./date-calculator');
 
@@ -48,10 +49,6 @@ function normalizeReservationStatus(type, channelName) {
   return statuses[type] || { codigo: type || 'unknown', nome: 'Não identificado', descricao: 'O Stays retornou um estado não mapeado.' };
 }
 
-function isBookingCheckoutChannel(name) {
-  return typeof name === 'string' && name.trim().toLowerCase() === 'api booking.com';
-}
-
 const REGISTERED_IN_FULL = 'integral_registrado_a_confirmar';
 
 function normalizePayment(reservation, payments) {
@@ -88,9 +85,9 @@ function normalizePayment(reservation, payments) {
 
   const rawPaid = reservation?.stats?._f_totalPaid;
   const explicitZero = rawPaid === 0 || (typeof rawPaid === 'string' && /^0+(?:\.0+)?$/.test(rawPaid));
-  if (payments.length === 0 && explicitZero && total > 0 && reservation?.type === 'reserved' && isBookingCheckoutChannel(channel)) {
+  if (payments.every(p => p?.type === 'debit' && ['pending', 'completed'].includes(p.status)) && explicitZero && total > 0 && reservation?.type === 'reserved' && isBookingCheckoutChannel(channel)) {
     status = 'sem_pagamento';
-    description = 'Nenhum lançamento encontrado e total pago informado como zero no sistema da Central.';
+    description = 'Nenhum crédito registrado e total pago informado como zero no sistema da Central.';
   } else if (isBookingCheckoutChannel(channel) && reservation?.type === 'booked'
     && reservation.price?.currency === 'BRL' && total > 0 && total === amount(reservation.price._f_total)
     && paidReportedByStays === total && credits.length === 1 && pending.length === 1
@@ -157,46 +154,14 @@ function normalizePayment(reservation, payments) {
   };
 }
 
-function validStayDate(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value + 'T00:00:00Z');
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
-function normalizeCheckout(reservation, channel, payment, apartment) {
-  const staysId = String(reservation?.id || '');
-  const isBooking = isBookingCheckoutChannel(channel);
-  const isPreReservation = reservation?.type === 'reserved';
-  const paymentPending = ['pendente', 'sem_pagamento', 'parcial'].includes(payment?.status);
-  const validStaysId = /^[A-Z0-9]{5}$/.test(staysId);
-  const { checkInDate, checkOutDate } = reservation || {};
-  const stayReady = Boolean(apartment) && validStayDate(checkInDate) && validStayDate(checkOutDate)
-    && checkInDate >= todayInSaoPaulo() && checkOutDate > checkInDate;
-  const paid = payment?.valor_pago_informado_stays;
-  const completed = payment?.valor_pago_confirmado;
-  const consistent = payment?.statuses_dos_creditos?.every(status => ['completed', 'pending'].includes(status))
-    && (paid === null ? payment.valor_pendente > 0 : paid >= completed)
-    && Math.round((payment.valor_pendente + (paid ?? completed)) * 100) <= Math.round(payment.valor_total * 100);
-  const eligible = isBooking && isPreReservation && paymentPending && validStaysId && stayReady && consistent
-    && reservation.price?.currency === 'BRL' && amount(reservation.price._f_total) > 0;
-
-  return {
-    elegivel: eligible,
-    url: eligible ? `https://centraldereservascaldas.com/checkout/${staysId}` : null,
-    motivo: eligible
-      ? 'Aguarde a confirmação do apartamento e das datas pelo hóspede antes de enviar o link.'
-      : 'Não envie link. Confira canal, pré-reserva, período, apartamento, código Stays e pagamento.'
-  };
-}
-
-function normalizeReservation({ reservation, payments, listing, property }) {
+function normalizeReservation({ reservation, payments, listing, property, checkoutSummary }) {
   const channel = cleanText((reservation?.partner || {}).name || '') || null;
   const propertyName = cleanText(translated(property?._mstitle) || property?.internalName || '');
   const listingName = cleanText(translated(listing?._mstitle) || listing?.internalName || '');
   const rawDescription = translated(listing?._msdesc) || translated(listing?._mssummary) || '';
   const description = cleanText(rawDescription).slice(0, 6000) || null;
   const payment = normalizePayment(reservation, payments);
-  const checkout = normalizeCheckout(reservation, channel, payment, listingName);
+  const checkout = normalizeCheckout(reservation, payments, listingName, checkoutSummary);
   const status = normalizeReservationStatus(reservation?.type, channel);
   const guests = reservation?.guestsDetails || {};
   const guestCount = count(reservation?.guests);
@@ -224,7 +189,12 @@ function normalizeReservation({ reservation, payments, listing, property }) {
     : null;
   let instruction;
   if (checkout.elegivel) {
-    instruction = 'Mostre apartamento, entrada e saída e pergunte se é a reserva do hóspede. Aguarde a confirmação explícita em nova mensagem, sem enviar link. Só então o especialista Booking pode enviar o checkout desta pré-reserva. Se houver divergência ou relato de cobrança, suspenda o pagamento e peça conferência. Não libere voucher.';
+    if (payment.valor_pago_informado_stays > 0 && payment.status !== 'parcial') {
+      payment.status = 'parcial';
+      payment.nome_status = 'Pagamento parcial registrado na Stays';
+      payment.descricao = 'O checkout confirmou o saldo restante com base no resumo da Stays.';
+    }
+    instruction = 'Mostre apartamento, entrada e saída. Aguarde a confirmação explícita em nova mensagem, salvo se já confirmou esses dados desta reserva. Depois responda à dúvida original e envie checkout.url uma vez para pagar somente checkout.valor_saldo pelos métodos em checkout.metodos. Cartão cadastrado sem cobrança não equivale a pagamento. Se houver cancelamento, débito não contabilizado, contestação ou dúvida de duplicidade, não envie o link e encaminhe para conferência. Não forneça chave Pix nem libere voucher.';
   } else if (payment.regra_aplicada === REGISTERED_IN_FULL) {
     instruction = 'Informe que o valor integral está registrado e aguarda conferência financeira. Não solicite novo pagamento nem envie link. Não confirme liquidação, cancelamento ou reembolso. Não avance para o voucher. Encaminhe para conferência financeira com o histórico e aproveite comprovantes já enviados.';
   } else if (payment.status === 'divergente' || payment.status === 'indisponivel' || payment.status === 'pendente' || payment.status === 'parcial' || payment.status === 'sem_pagamento') {

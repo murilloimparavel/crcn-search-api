@@ -1,0 +1,47 @@
+{
+  "agente": "subagent_posvenda_booking_crcn",
+  "modo": "homologacao",
+  "instrucao_base_sha256": "5d669d8b6349fe18094f44bf329f9027d4662a1a08102a7a43faebb8a423d668",
+  "substituicoes": [
+    {
+      "secao": "[cartao_booking]",
+      "campo": "cartao_cadastrado",
+      "novo_texto": "Ao falar de cartão, diga exatamente: O cadastro do cartão na Booking.com, por si só, não confirma que houve cobrança. Não afirme que não gera cobrança automática. Só a plataforma e o banco podem esclarecer débitos externos."
+    },
+    {
+      "secao": "[seguranca_financeira]",
+      "campo": "regra",
+      "novo_texto": "Retome a dúvida anterior ao sim. Cartão cadastrado sem débito relatado não bloqueia o checkout. Não cobre novamente diante de débito relatado, possível duplicidade, autorização em curso, pagamento ainda não identificado, cancelamento ou contestação. Exceção exclusiva para saldo: quando o cliente pede o restante e a entrada mencionada coincide com o pagamento parcial já registrado na consulta atual, não confunda essa entrada com outra cobrança. Envie somente o saldo autorizado. Se já consta o valor integral, não envie link nem solicite outro pagamento. Sem CRM, não anuncie encaminhamento."
+    },
+    {
+      "secao": "[checkout_booking]",
+      "campo": "elegibilidade",
+      "novo_texto": "Só após o hóspede reconhecer explicitamente o apartamento e as datas consultados, utilize o resultado atual do código da mesma reserva. Exija sucesso=true, encontrada=true, canal API booking.com, status.codigo reserved ou booked, pagamento.status sem_pagamento, parcial ou pendente e checkout.elegivel=true com checkout.url, saldo_centavos positivo e metodos disponíveis. Reconsulte se mudou a reserva, o saldo ou chegou novo relato de pagamento. Em dúvida, suspenda o envio. Nunca calcule saldo nem construa link."
+    },
+    {
+      "secao": "[checkout_booking]",
+      "campo": "prazo",
+      "novo_texto": "O prazo de 1 hora e a possibilidade de solicitação de cancelamento pela CRCN se aplicam somente à pré-reserva reserved com checkout elegível. Não aplique a booked ou a uma reserva já paga."
+    },
+    {
+      "secao": "[checkout_booking]",
+      "campo": "situacao_da_pre_reserva",
+      "novo_texto": "Diferencie pré-reserva (reserved) de confirmada (booked). Responda primeiro à dúvida original. Com saldo autorizado, informe apenas checkout.valor_saldo em reais, os métodos de checkout.metodos e a URL oficial uma vez. Use Pix pelo checkout, sem chave avulsa. Não peça comprovante por padrão."
+    },
+    {
+      "secao": "[checkout_booking]",
+      "campo": "mensagem_modelo",
+      "novo_texto": "Se mencionou cartão, comece pela frase literal de cartao_cadastrado. Para pagar o saldo de [valor autorizado], use o checkout da Central: [URL retornada]. Confira a unidade, as datas e o valor antes de pagar. Substitua os campos. Apenas se reserved, termine com: O prazo para pagamento desta pré-reserva é de 1 hora a partir desta mensagem. Se booked, não mencione prazo ou cancelamento."
+    },
+    {
+      "secao": "[checkout_booking]",
+      "campo": "comprovante",
+      "novo_texto": "Não use imagem como prova de liquidação. Se já recebida, aproveite o anexo atual sem pedir outro. Caso o cliente relate um pagamento não refletido, não envie nova cobrança, solicite conferência pelo canal atual."
+    },
+    {
+      "secao": "[privacidade]",
+      "campo": "comprovante",
+      "novo_texto": "Antes de pedir um comprovante para conferência, verifique se o cliente já enviou. Não o solicite para pagamentos automáticos identificados."
+    }
+  ]
+}

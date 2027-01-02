@@ -12,6 +12,7 @@ const { searchDeadline } = require('./search-deadline');
 const { fetchWithDeduplication, clearCache } = require('./cache');
 const { calculateDate, todayInSaoPaulo, getNowBRT } = require('./date-calculator');
 const { createCommercialAssistantRouter } = require('./commercial-assistant');
+const { readCheckoutSummary } = require('./checkout-summary');
 const { normalizeReservation } = require('./reservation-normalizer');
 const { createVoiceAgentRouter } = require('./voice-agent');
 
@@ -380,6 +381,8 @@ app.get('/api/v1/reservations/:partnerCode', async (req, res) => {
       warnings.push('Não foi possível consultar os lançamentos de pagamento.');
     }
 
+    const checkoutRequest = listingResult.status === 'fulfilled' && listingResult.value
+      ? readCheckoutSummary(reservation, payments) : undefined;
     let listing = null;
     let property = null;
     if (listingResult.status === 'fulfilled') {
@@ -401,13 +404,18 @@ app.get('/api/v1/reservations/:partnerCode', async (req, res) => {
       warnings.push('Não foi possível consultar os detalhes do imóvel.');
     }
 
-    const normalized = normalizeReservation({ reservation, payments, listing, property });
+    const checkoutSummary = await checkoutRequest;
+    if (checkoutSummary === null) warnings.push('Não foi possível validar o saldo no checkout. Não envie link.');
+    const normalized = normalizeReservation({ reservation, payments, listing, property, checkoutSummary });
+    res.set('Cache-Control', 'private, no-store');
     if (!listing) warnings.push('Os dados de apartamento e descrição podem estar incompletos.');
     logSearch('reservation.lookup.success', {
       request_id: requestId,
       duration_ms: Date.now() - startedAt,
       reservation_status: reservation.type || 'unknown',
       payment_status: normalized.pagamento.status,
+      checkout_eligible: normalized.checkout.elegivel,
+      checkout_lookup: checkoutSummary === undefined ? 'skipped' : checkoutSummary === null ? 'unavailable' : 'received',
       warning_count: warnings.length
     });
 
