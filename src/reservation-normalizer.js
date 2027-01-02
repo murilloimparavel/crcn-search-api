@@ -52,6 +52,8 @@ function isBookingCheckoutChannel(name) {
   return typeof name === 'string' && name.trim().toLowerCase() === 'api booking.com';
 }
 
+const REGISTERED_IN_FULL = 'integral_registrado_a_confirmar';
+
 function normalizePayment(reservation, payments) {
   if (!Array.isArray(payments)) {
     return {
@@ -89,6 +91,14 @@ function normalizePayment(reservation, payments) {
   if (payments.length === 0 && explicitZero && total > 0 && reservation?.type === 'reserved' && isBookingCheckoutChannel(channel)) {
     status = 'sem_pagamento';
     description = 'Nenhum lançamento encontrado e total pago informado como zero no sistema da Central.';
+  } else if (isBookingCheckoutChannel(channel) && reservation?.type === 'booked'
+    && reservation.price?.currency === 'BRL' && total > 0 && total === amount(reservation.price._f_total)
+    && paidReportedByStays === total && credits.length === 1 && pending.length === 1
+    && pendingByPayments === total && payments.every(item => item?.type === 'credit' || item?.type === 'debit')) {
+    // The summary and the pending credit describe the same amount, not two payments.
+    status = 'pendente';
+    paymentRule = REGISTERED_IN_FULL;
+    description = 'O valor integral consta no resumo da Stays e coincide com o crédito a confirmar. A pendência é de confirmação, não de uma nova cobrança. A consulta não comprova liquidação bancária.';
   } else if (isBookingCheckoutChannel(channel) && total !== null && ((pending.length && completed.length && paidByPayments >= total) || (paidReportedByStays !== null && paidReportedByStays >= total && paidByPayments < total))) {
     status = 'divergente';
     description = 'Os créditos e o total informado não permitem confirmar o saldo. Encaminhe para conferência financeira.';
@@ -115,7 +125,7 @@ function normalizePayment(reservation, payments) {
   const labels = {
     pago: 'Pagamento concluído',
     parcial: 'Pagamento parcial',
-    pendente: 'Pagamento pendente',
+    pendente: paymentRule === REGISTERED_IN_FULL ? 'Valor integral registrado, aguardando confirmação' : 'Pagamento pendente',
     sem_pagamento: 'Sem pagamento registrado',
     divergente: 'Dados de pagamento divergentes',
     indisponivel: 'Pagamento não confirmado'
@@ -215,6 +225,8 @@ function normalizeReservation({ reservation, payments, listing, property }) {
   let instruction;
   if (checkout.elegivel) {
     instruction = 'Mostre apartamento, entrada e saída e pergunte se é a reserva do hóspede. Aguarde a confirmação explícita em nova mensagem, sem enviar link. Só então o especialista Booking pode enviar o checkout desta pré-reserva. Se houver divergência ou relato de cobrança, suspenda o pagamento e peça conferência. Não libere voucher.';
+  } else if (payment.regra_aplicada === REGISTERED_IN_FULL) {
+    instruction = 'Informe que o valor integral está registrado e aguarda conferência financeira. Não solicite novo pagamento nem envie link. Não confirme liquidação, cancelamento ou reembolso. Não avance para o voucher. Encaminhe para conferência financeira com o histórico e aproveite comprovantes já enviados.';
   } else if (payment.status === 'divergente' || payment.status === 'indisponivel' || payment.status === 'pendente' || payment.status === 'parcial' || payment.status === 'sem_pagamento') {
     instruction = 'Não diga que o pagamento está completo nem avance para coleta de dados do voucher. Explique a situação retornada e encaminhe para conferência financeira/humana.';
   } else if (!reservationEligible) {
